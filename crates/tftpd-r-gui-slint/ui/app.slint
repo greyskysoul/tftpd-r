@@ -4,7 +4,7 @@
 //   status   (service state left; bind address + current root right)
 // Settings, About and the recent-root drop-down are in-window overlays.
 import { Palette } from "std-widgets.slint";
-import { AddressOption, LogRow, RecentDir, TransferRow } from "models.slint";
+import { AddressOption, BlockSizeOption, LogRow, RecentDir, TransferRow } from "models.slint";
 import { Theme } from "theme.slint";
 import { TitleBar } from "titlebar.slint";
 import { TopToolbar } from "toolbar.slint";
@@ -117,7 +117,10 @@ export component AppWindow inherits Window {
     in-out property <[AddressOption]> settings-address-options: [];
     in-out property <string> settings-bind-summary: "";
     in-out property <string> settings-root: "";
-    in-out property <string> settings-block-size: "512";
+    // Block-size cap drop-down: entries and the selected index are built by the
+    // Rust side (`block_size_entries`), so the dialog never parses a number.
+    in-out property <[BlockSizeOption]> settings-block-size-options: [];
+    in-out property <int> settings-block-size-index: 0;
     in-out property <string> settings-timeout: "3";
     in-out property <string> settings-max-sessions: "16";
     in-out property <string> settings-error: "";
@@ -240,7 +243,8 @@ export component AppWindow inherits Window {
         address-options <=> root.settings-address-options;
         bind-summary <=> root.settings-bind-summary;
         root-dir <=> root.settings-root;
-        block-size <=> root.settings-block-size;
+        block-size-options <=> root.settings-block-size-options;
+        block-size-index <=> root.settings-block-size-index;
         timeout-secs <=> root.settings-timeout;
         max-sessions <=> root.settings-max-sessions;
         theme-mode <=> root.theme-mode;

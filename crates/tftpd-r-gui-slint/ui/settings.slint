@@ -15,6 +15,11 @@
 // directory only fills the form (Cancel must still restore the active root); the
 // inline hint repeats that Save settings is required.
 //
+// The block-size cap is a drop-down of presets rather than a free-text number.
+// Its first entry is the default (the RFC 2348 maximum); a configuration value
+// that is not a preset is kept as an extra entry so saving never changes it
+// silently.
+//
 // The bind address is a multi-select list: the compact field opens an in-dialog
 // picker (a drop-down style panel anchored under the field) that always offers
 // "All networks (0.0.0.0)" and "Loopback (127.0.0.1)" plus the addresses
@@ -23,11 +28,12 @@
 // in src/main.rs).
 import { ScrollView } from "std-widgets.slint";
 import { Icons, MaterialIcon } from "icons.slint";
-import { AddressOption, RecentDir } from "models.slint";
+import { AddressOption, BlockSizeOption, RecentDir } from "models.slint";
 import { Theme } from "theme.slint";
 import {
     DisabledCheckRow,
     IconButton,
+    SelectButton,
     SmallButton,
     TextField,
 } from "widgets.slint";
@@ -76,7 +82,12 @@ export component SettingsDialog inherits Rectangle {
     in-out property <[AddressOption]> address-options: [];
     in-out property <string> bind-summary: "";
     in-out property <string> root-dir: "";
-    in-out property <string> block-size: "512";
+    // Block-size cap drop-down: the entries are built by the Rust side (default
+    // first, then descending presets, plus the current value when it is not a
+    // preset) and the index is what `read_config` parses back.
+    in-out property <[BlockSizeOption]> block-size-options: [];
+    in-out property <int> block-size-index: 0;
+    in-out property <bool> block-size-open: false;
     in-out property <string> timeout-secs: "3";
     in-out property <string> max-sessions: "16";
     // 0 = follow the system, 1 = light, 2 = dark.
@@ -102,7 +113,10 @@ export component SettingsDialog inherits Rectangle {
     // Intro rows were removed to keep the dialog quiet; the nav label and the
     // field labels carry the meaning. The bind row is first, then the port row,
     // then the root row.
-    property <length> root-row-top: root.body-top + 80px;
+    // Bind row, port row, block-size row, then the root row (the optional hint
+    // under the root field must not move the block-size drop-down).
+    property <length> root-row-top: root.body-top + 120px;
+    property <length> block-size-list-width: 176px;
 
     callback apply-requested();
     callback cancel-requested();
@@ -184,6 +198,7 @@ export component SettingsDialog inherits Rectangle {
                             root.page = 0;
                             root.history-open = false;
                             root.picker-open = false;
+                            root.block-size-open = false;
                         }
                     }
                     SettingsNavItem {
@@ -194,6 +209,7 @@ export component SettingsDialog inherits Rectangle {
                             root.page = 1;
                             root.history-open = false;
                             root.picker-open = false;
+                            root.block-size-open = false;
                         }
                     }
                     Rectangle { vertical-stretch: 1; background: transparent; }
@@ -254,6 +270,7 @@ export component SettingsDialog inherits Rectangle {
                                         mouse-cursor: pointer;
                                         clicked => {
                                             root.history-open = false;
+                                            root.block-size-open = false;
                                             root.picker-open = true;
                                         }
                                     }
@@ -275,6 +292,36 @@ export component SettingsDialog inherits Rectangle {
                                 }
                             }
 
+                            // The block-size cap sits before the root row: the
+                            // optional "save the settings" hint under the root
+                            // field would otherwise shift the drop-down's list,
+                            // whose position is fixed (see the overlay below).
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 10px;
+                                Text { text: @tr("Max block size"); width: 140px; color: Theme.text; font-size: 12px; vertical-alignment: center; }
+                                block-size-button := SelectButton {
+                                    label: root.block-size-index >= 0 && root.block-size-index < root.block-size-options.length
+                                        ? root.block-size-options[root.block-size-index].label
+                                        : "";
+                                    open: root.block-size-open;
+                                    button-width: 160px;
+                                    clicked => {
+                                        root.history-open = false;
+                                        root.picker-open = false;
+                                        root.block-size-open = !root.block-size-open;
+                                    }
+                                }
+                                Text {
+                                    text: @tr("Clients may negotiate up to this cap.");
+                                    color: Theme.text-faint;
+                                    font-size: 10px;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+
                             HorizontalLayout {
                                 cross-axis-alignment: center;
                                 spacing: 10px;
@@ -287,6 +334,7 @@ export component SettingsDialog inherits Rectangle {
                                     icon-size: 16px;
                                     clicked => {
                                         root.picker-open = false;
+                                        root.block-size-open = false;
                                         root.history-open = !root.history-open;
                                     }
                                 }
@@ -306,13 +354,6 @@ export component SettingsDialog inherits Rectangle {
                                     horizontal-stretch: 1;
                                     wrap: word-wrap;
                                 }
-                            }
-
-                            HorizontalLayout {
-                                cross-axis-alignment: center;
-                                spacing: 10px;
-                                Text { text: @tr("Max block size"); width: 140px; color: Theme.text; font-size: 12px; vertical-alignment: center; }
-                                TextField { text <=> root.block-size; placeholder: "512"; horizontal-stretch: 1; }
                             }
 
                             HorizontalLayout {
@@ -475,6 +516,81 @@ export component SettingsDialog inherits Rectangle {
                             primary: true;
                             button-width: 96px;
                             clicked => { root.cancel-requested(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Block-size drop-down. The option list is an overlay sibling of the card so
+    // it paints above the rows; this catcher closes it on any outside press.
+    if root.block-size-open : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.block-size-open = false;
+                }
+            }
+        }
+    }
+
+    if root.block-size-open : Rectangle {
+        // Anchored under the block-size row: body-top + port row + spacing +
+        // the 30 px trigger + 4 px gap. The row order above keeps this offset
+        // stable while the optional hint appears under the root field.
+        x: card.x + root.content-left + 150px;
+        y: card.y + root.body-top + 114px;
+        width: root.block-size-list-width;
+        // Nine or ten 28 px rows plus padding, clamped so the list never runs
+        // past the window; a clamped list scrolls instead of clipping options.
+        height: max(0px, min(root.block-size-options.length * 28px + 8px, root.height - card.y - root.body-top - 122px));
+        background: Theme.panel-bg;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.panel-border-strong;
+        clip: true;
+
+        ScrollView {
+            vertical-scrollbar-policy: as-needed;
+            horizontal-scrollbar-policy: always-off;
+            mouse-drag-pan-enabled: false;
+            VerticalLayout {
+                padding: 4px;
+                for option[index] in root.block-size-options : Rectangle {
+                    height: 28px;
+                    border-radius: 5px;
+                    background: block-size-touch.has-hover ? Theme.row-hover
+                        : index == root.block-size-index ? Theme.info-soft
+                        : transparent;
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        padding-left: 9px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Text {
+                            text: option.label;
+                            color: index == root.block-size-index ? Theme.accent-strong : Theme.text;
+                            font-size: 12px;
+                            font-weight: index == root.block-size-index ? 600 : 400;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        if index == root.block-size-index : MaterialIcon {
+                            path-data: Icons.check;
+                            tint: Theme.accent;
+                            icon-size: 15px;
+                        }
+                    }
+                    block-size-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.block-size-index = index;
+                            root.block-size-open = false;
                         }
                     }
                 }

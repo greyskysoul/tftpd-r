@@ -30,8 +30,8 @@ with network access; subsequent builds/tests ran with `--offline`.
 | --- | --- |
 | `cargo fmt --all -- --check` | Pass (exit 0) |
 | `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | Pass (exit 0, no warnings on the 0.3.1 candidate) |
-| `cargo test --workspace --locked --offline` | **235 passed, 0 failed, 1 ignored** (the ignored test opens the native folder dialog; see the eleventh run) |
-| `cargo build --workspace --release --locked --offline` | Pass (exit 0, **6m14s** for the 0.4.0 version-bump/settings-action rebuild; 71.31 s for the first build after enabling the Windows tray backend; 59.88 s for the close-path code rebuild; 0.76 s for a no-op incremental rebuild; 75.9 s on the single-instance tree; 89.18 s on the modal-scrim tree; 53.95 s on the About-link tree; 108.60 s on the settings-navigation/language tree; earlier builds of that tree took 92.15 s and 83.32 s; 117 s on the 0.3.1 candidate; 66.65 s on the 0.3.0 candidate; 57.16 s on the pre-0.3.0 daemon log-filter tree; 84 s on the language/theme tree; 59.04 s on the 0.2.2 final tree, 51.43 s for the GUI-only increment before the version bump, 49.08 s on the previous tree). The first full size-profile build was 116.4 s. |
+| `cargo test --workspace --locked --offline` | **240 passed, 0 failed, 1 ignored** (the ignored test opens the native folder dialog; see the eleventh run) |
+| `cargo build --workspace --release --locked --offline` | Pass (exit 0, **69 s** for the block-size-default/GUI-drop-down tree (ADR 0019); **6m14s** for the 0.4.0 version-bump/settings-action rebuild; 71.31 s for the first build after enabling the Windows tray backend; 59.88 s for the close-path code rebuild; 0.76 s for a no-op incremental rebuild; 75.9 s on the single-instance tree; 89.18 s on the modal-scrim tree; 53.95 s on the About-link tree; 108.60 s on the settings-navigation/language tree; earlier builds of that tree took 92.15 s and 83.32 s; 117 s on the 0.3.1 candidate; 66.65 s on the 0.3.0 candidate; 57.16 s on the pre-0.3.0 daemon log-filter tree; 84 s on the language/theme tree; 59.04 s on the 0.2.2 final tree, 51.43 s for the GUI-only increment before the version bump, 49.08 s on the previous tree). The first full size-profile build was 116.4 s. |
 
 The workspace was renamed from `rust-tftpd`/`tftp-*` to TftpdR/`tftpd-r-*` on
 2026-11-20. The original `0.2.0` verification ran on 2026-11-20 (offline, GNU toolchain)
@@ -68,9 +68,15 @@ strings/callbacks), so the suite reached 231 test functions (3 build-support,
 1 doctest). The tray/close-choice work added 4 GUI tests (`server_is_active`
 accepts only `Starting`/`Running`, the duplicate-launch prompt is a `Window`
 rather than an `AppWindow` overlay, the tray menu offers show/quit, and the
-close prompt has three translated choices and callbacks), bringing the current
-suite to **235 test functions** (3 build-support, 61 core unit, 29 RRQ
-integration, 15 daemon unit, 5 CLI integration, 121 GUI, 1 doctest) plus one
+close prompt has three translated choices and callbacks), bringing the suite to
+**235 test functions** (3 build-support, 61 core unit, 29 RRQ integration, 15
+daemon unit, 5 CLI integration, 121 GUI, 1 doctest) plus one ignored test. The
+block-size default work (ADR 0019) added 5 tests — one core config test
+(`the_default_block_size_cap_is_the_protocol_maximum`), one loopback RRQ test
+(`default_cap_accepts_the_protocol_maximum_blksize`; the clamp test now pins a
+512 cap explicitly) and three GUI drop-down mapping tests — bringing the
+current suite to **240 test functions** (3 build-support, 62 core unit, 30 RRQ
+integration, 15 daemon unit, 5 CLI integration, 124 GUI, 1 doctest) plus one
 ignored test.
 GUI coverage includes `log_model_stays_bounded_and_keeps_newest_entries_first`, a
 deterministic 501-entry check for the 500-row newest-first cap,
@@ -284,6 +290,48 @@ The suite also runs on `ubuntu-latest` in CI. One core unit test
 Windows and a Unix variant, so the component-comparison invariant is checked on
 both platforms instead of only where `C:\` paths are meaningful.
 
+### Default block-size cap and settings drop-down (2026-11-25, ADR 0019)
+
+The daemon and panel now default `block_size` to the RFC 2348 maximum (65,464)
+instead of 512, and the panel's free-text field became a drop-down whose first
+entry is **Default (65464)**. Verified on this machine (Windows 11, Rust 1.100.0
+GNU):
+
+- `cargo test -p tftpd-r-core --offline`: 62 unit, 30 RRQ integration and 1
+  doctest passed. `default_cap_accepts_the_protocol_maximum_blksize` runs a real
+  loopback transfer of 70,000 bytes with `blksize=65464` (blocks 65,464 +
+  4,536); `blksize_is_clamped_to_server_maximum` now pins a 512 cap and requests
+  1024, so clamping is still proven.
+- `cargo test -p tftpd-r-gui-slint --offline`: 124 passed, 1 ignored. New:
+  `the_block_size_dropdown_defaults_to_the_protocol_maximum` (the default entry
+  is `Default (65464)`, presets descend and do not repeat it),
+  `the_block_size_dropdown_keeps_a_configured_value_that_is_not_a_preset`
+  (1400 stays an entry between 1468 and 1024; a value absent from the list falls
+  back to index 0) and
+  `the_block_size_dropdown_labels_the_default_in_the_startup_language`.
+- The `.po` catalogue consistency, `.slint` English-source and translated-`Text`
+  checks pass with the new "Clients may negotiate up to this cap." string and
+  the Default label.
+- Visual check on this machine's 192 DPI session with
+  `.bootstrap\gui_capture.ps1` (release `tftpd-r.exe`,
+  `TFTPD_R_GUI_PREVIEW=settings`, `PrintWindow`), 2240×1560 physical:
+  - Dark theme: the settings page shows "最大块大小 [默认 (65464) ▾]" with the
+    hint "客户端可在该上限内协商块大小。"; a synthetic click on the trigger opened
+    the list (Default checked, then 32768…512); a second click on **1468** closed
+    the list and changed the trigger to "1468".
+  - Light theme: the same open list renders with the light palette; no hard-coded
+    colour showed through.
+  - The captures are local, git-ignored files under `.bootstrap/shots`; they are
+    evidence of rendering, not a design sign-off.
+- Not verified here: saving through the panel and the resulting server restart
+  on a desktop, and the post-change UEFI transfer timing (see the UEFI note
+  under manual verification).
+
+The GNU x64 release binaries measure **1,063,936 B (1.01 MiB)** for
+`tftpd-r-server.exe` (unchanged) and **9,363,968 B (8.93 MiB)** for `tftpd-r.exe`
+(+53,248 B, +0.57 % over the 0.4.0 9,310,720 B) for the new drop-down and
+strings. The build took 69 s.
+
 ## CI and release verification (GitHub Actions)
 
 The repository is public at
@@ -384,6 +432,18 @@ the count. New tests should protect an invariant or close a named gap, and their
 actual result must be recorded after execution.
 
 ## Manual end-to-end verification performed
+
+### UEFI firmware TFTP client (2026-11-25, operator-reported)
+
+- The operator used a real machine's **UEFI firmware TFTP client** to download
+  the kernel image from this server. The kernel downloaded and booted, and the
+  operator described the behaviour as basically stable.
+- The transfer was reported as **slow**. The cause identified in ADR 0019 is the
+  old 512-byte cap clamping the block size the firmware requested; the agent
+  session has no such target, so this is not an automated test result.
+- **Not recorded**: firmware/client name and version, server build/commit,
+  kernel size, SHA-256, and the transfer time. The post-change re-test must
+  capture them; this note alone is not a complete interop record.
 
 1. **Daemon + real UDP client.**
    - Built `target/debug/tftpd-r.exe`.
@@ -1339,7 +1399,11 @@ overlay:
 ## Not verified (and therefore not claimed)
 - **External TFTP client interoperability** (tftp-hpa, Tftpd64, PXE firmware,
   U-Boot, etc.). Only the in-repo test client and the raw Python client were
-  used.
+  used by the automated runs. Exception: the operator reported on 2026-11-25
+  that a real machine's UEFI firmware downloaded and booted the kernel
+  repeatedly; client/firmware version, server build, transfer size, SHA-256 and
+  timing were not recorded, and the post-change (65,464-byte cap) run has not
+  been done yet. Do not treat it as a complete interop record.
 - **MSVC runtime coverage.** The x86_64 MSVC release binaries were run for
   `--version`, `--help`, `--smoke-test` and one daemon transfer in the 0.2.1
   check, but the interactive GUI, long-running service behaviour, LAN operation
@@ -1460,6 +1524,12 @@ overlay:
    values are used. When port 69 is denied (for example, Linux without root/CAP_NET_BIND_SERVICE or Windows with a reserved port), confirm that the
    failure hint appears without any automatic fallback; then switch to an
    unprivileged port.
+6a. In the same dialog, confirm **最大块大小** shows `默认 (65464)` and the
+   drop-down lists the presets in descending order (32768 … 512). Select `1468`,
+   save, restart the server and confirm the client's negotiated `blksize` does
+   not exceed 1468 (for example, request `blksize=4096` and see it clamped).
+   Also try a `config.toml` with a non-preset value such as `block_size = 1400`
+   and confirm it appears as its own entry instead of being rewritten on save.
 7. Click the root path in the status bar and switch between at least two recent
    directories; confirm the status bar, log and served files follow the selected
    directory.

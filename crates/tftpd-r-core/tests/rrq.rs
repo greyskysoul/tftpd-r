@@ -348,12 +348,33 @@ async fn blksize_and_tsize_are_negotiated() {
 
 #[tokio::test]
 async fn blksize_is_clamped_to_server_maximum() {
+    // Pin the cap explicitly: the shipped default is now the protocol maximum,
+    // so the clamp has to be exercised with a deliberately small cap.
+    let config = ServerConfig {
+        block_size: 512,
+        ..ServerConfig::default()
+    };
     let payload = pattern(900);
-    let fixture = Fixture::start(&[("f.bin", &payload)]).await;
+    let fixture = Fixture::start_with(config, &[("f.bin", &payload)]).await;
     let result = download(fixture.addr(), "f.bin", &[("blksize", "1024")])
         .await
         .expect("download");
     assert_eq!(result.block_size, 512);
+    assert_eq!(result.data, payload);
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn default_cap_accepts_the_protocol_maximum_blksize() {
+    // ADR 0019: a UEFI/PXE client that negotiates a large block size must not
+    // be silently clamped to the RFC 1350 baseline.
+    let payload = pattern(70_000);
+    let fixture = Fixture::start(&[("kernel.bin", &payload)]).await;
+    let result = download(fixture.addr(), "kernel.bin", &[("blksize", "65464")])
+        .await
+        .expect("download");
+    assert_eq!(result.block_size, 65_464);
+    assert_eq!(result.blocks, vec![65_464, 4_536]);
     assert_eq!(result.data, payload);
     fixture.stop().await;
 }

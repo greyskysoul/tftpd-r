@@ -30,3 +30,11 @@ export struct AddressOption {
     address: string,
     selected: bool,
 }
+
+// One entry of the settings "Max block size" drop-down. `value` is the
+// `blksize` cap written to `ServerConfig::block_size`; the first entry is the
+// default (the RFC 2348 maximum) and is labelled as such by the Rust side.
+export struct BlockSizeOption {
+    label: string,
+    value: int,
+}

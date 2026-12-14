@@ -787,10 +787,22 @@ impl Text {
         )
     }
 
-    /// Label of the block-size field, used in validation messages.
+    /// Label of the default entry of the block-size drop-down, which carries the
+    /// RFC 2348 maximum. The number is part of the label so the default can be
+    /// compared with the `block_size` value in `config.toml`.
     #[must_use]
-    pub fn label_block_size(self) -> &'static str {
-        text!(self, "Block size", "最大块大小")
+    pub fn block_size_default(self, value: u16) -> String {
+        text!(
+            self,
+            format!("Default ({value})"),
+            format!("默认（{value}）")
+        )
+    }
+
+    /// The block-size drop-down had no usable selection.
+    #[must_use]
+    pub fn select_block_size(self) -> &'static str {
+        text!(self, "Select a block size.", "请选择块大小。")
     }
 
     /// Label of the timeout field.
@@ -1308,6 +1320,7 @@ mod tests {
             en.port_out_of_range(),
             en.select_bind_address(),
             en.choose_root_first(),
+            en.select_block_size(),
             en.recent_cleared(),
             en.size_unknown(),
             en.transfer_in_progress(),
@@ -1345,6 +1358,7 @@ mod tests {
             zh.port_out_of_range(),
             zh.select_bind_address(),
             zh.choose_root_first(),
+            zh.select_block_size(),
             zh.recent_cleared(),
             zh.size_unknown(),
             zh.transfer_in_progress(),
@@ -1387,6 +1401,11 @@ mod tests {
             en.close_prompt_server_running("127.0.0.1:69"),
             zh.close_prompt_server_running("127.0.0.1:69"),
             "message not translated: close_prompt_server_running"
+        );
+        assert_ne!(
+            en.block_size_default(65_464),
+            zh.block_size_default(65_464),
+            "message not translated: block_size_default"
         );
     }
 

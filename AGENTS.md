@@ -11,7 +11,7 @@
 | 阶段 | 状态 | 说明 |
 | --- | --- | --- |
 | Phase 0–5 | ✅ 已完成 | workspace、codec/沙箱、RRQ 引擎、daemon、GUI 面板（无边框标题栏、工具栏、状态栏、日志/传输列表、设置/关于、最近根目录）、文档/ADR/CI |
-| Phase 6 目标机验证/发布收尾 | 🟡 部分完成 | 0.1.0、0.2.0、0.2.1、0.2.2、0.3.0、0.3.1、0.4.0 已发布（Windows/Linux × x64/arm64）；Windows/Linux CI 已通过；真实/老式客户端、LAN/防火墙、Linux GUI、RDP、IME、其他 DPI、目标机运行仍待完成 |
+| Phase 6 目标机验证/发布收尾 | 🟡 部分完成 | 0.1.0、0.2.0、0.2.1、0.2.2、0.3.0、0.3.1、0.4.0 已发布（Windows/Linux × x64/arm64）；Windows/Linux CI 已通过；UEFI 固件 TFTP 客户端已由操作员验证可稳定下载并启动内核（2026-11-25，版本/耗时/哈希未记录）；LAN/防火墙、Linux GUI、RDP、IME、其他 DPI、目标机运行仍待完成 |
 | Phase 7 IPC | ⏳ 未开始 | GUI 仅 Embedded 模式，无 named pipe/daemon 控制 |
 | Phase 8 WRQ 上传 | ⏳ 未开始 | 只读是默认且唯一行为，`allow_upload=true` 被校验拒绝 |
 | 0.2.0 R1/R2 | ✅ 已发布（2026-11-20） | 默认端口 69（ADR 0007）；`port` + `bind_addresses` 多监听、GUI 多选地址与目录选择器（ADR 0008）；首次启动自动设置、空闲时自动重启（ADR 0009） |
@@ -30,7 +30,7 @@
 | 重复启动检测 | ✅ 已实现（2026-11-24，未做目标机桌面验收） | 启动时检测已有面板：显示程序窗口 / 启动新实例 / 取消；提示使用**独立小窗口**；文件型心跳锁 + 请求/应答，`--new-instance` 与 `--activate-only`；ADR 0017 |
 | 关闭选择 + 通知区域 | ✅ 已实现（2026-11-24，未做目标机桌面验收） | 服务运行中关闭窗口提示“关闭并退出 / 在后台运行 / 取消”；后台模式隐藏窗口、通知区域图标（Slint `SystemTrayIcon` + `system-tray`：Windows Shell_NotifyIcon、Linux/BSD ksni/StatusNotifierItem、macOS AppKit），托盘/重复启动/`--activate-only` 均可呼出；Linux 托盘宿主未验证；ADR 0018 |
 
-已验证环境：Windows 11（10.0.26300）+ Rust 1.100.0 `x86_64-pc-windows-gnu` + MinGW-w64 GCC 15.3 + Slint 1.19.0；CI 另在 `windows-latest`（MSVC x64）与 `ubuntu-latest`（GNU x64）跑 fmt/clippy/test，并在原生 arm64 runner 构建。**未验证**：MSVC 交互式 GUI/长期服务、Linux/arm64 产物运行、Linux 桌面 GUI、真实/外部 TFTP 客户端、Windows Service、RDP、69 端口权限、真实键盘/IME、其他 DPI/语言渲染与无障碍、运行中系统主题切换、Linux 主题探测（`gsettings`/`GTK_THEME`）、Windows 通知区域图标/托盘菜单/后台呼出/关闭提示/独立单实例窗口的实际点击与前台行为（无桌面会话）。不要把未验证项写成已通过。
+已验证环境：Windows 11（10.0.26300）+ Rust 1.100.0 `x86_64-pc-windows-gnu` + MinGW-w64 GCC 15.3 + Slint 1.19.0；CI 另在 `windows-latest`（MSVC x64）与 `ubuntu-latest`（GNU x64）跑 fmt/clippy/test，并在原生 arm64 runner 构建。**未验证**：MSVC 交互式 GUI/长期服务、Linux/arm64 产物运行、Linux 桌面 GUI、外部 TFTP 客户端（UEFI 固件已由操作员验证内核下载，但版本/耗时/哈希未记录）、Windows Service、RDP、69 端口权限、真实键盘/IME、其他 DPI/语言渲染与无障碍、运行中系统主题切换、Linux 主题探测（`gsettings`/`GTK_THEME`）、Windows 通知区域图标/托盘菜单/后台呼出/关闭提示/独立单实例窗口的实际点击与前台行为（无桌面会话）。不要把未验证项写成已通过。
 
 ## 2. 仓库地图
 
@@ -46,7 +46,7 @@
 │   ├── security.md                # 威胁模型、沙箱、残余风险
 │   ├── testing.md                 # 实际执行记录与未验证项
 │   ├── roadmap.md                 # 已发布项与后续未实现项
-│   └── adr/0001–0018              # 已接受决策
+│   └── adr/0001–0019              # 已接受决策
 ├── crates/
 │   ├── tftpd-r-build-support/    # 构建期图标资源，不链接进产物
 │   ├── tftpd-r-core/             # 无 GUI/daemon/IPC 依赖
@@ -81,7 +81,7 @@
 - 初始请求在监听端口处理；同一 peer 的重复 RRQ 必须 `SessionSignal::Resend` 给已有会话，**不能新建第二个会话/TID**。
 - DATA/ACK：等待匹配 ACK；重复/过期 ACK 忽略；重传必须发送与上次完全相同的已编码包；重传次数受 `max_retries`，总时长受 `max_transfer_duration_secs`。
 - 最终块规则：payload < block size 即结束；文件长度为块大小整数倍时必须发送零长度 DATA 终止块；块号 16 位回绕（65535 → 0）必须正确。
-- 选项：`blksize` 8..=65464 且不超过配置 cap；`timeout` 1..=255；`tsize` 返回大小；未知选项忽略；重复/非法已知选项回 ERROR 8。请求 datagram 上限 1024 字节，超长/畸形回 ERROR 4。
+- 选项：`blksize` 8..=65464 且不超过配置 cap（默认 cap 为协议最大值 65464，见 ADR 0019）；`timeout` 1..=255；`tsize` 返回大小；未知选项忽略；重复/非法已知选项回 ERROR 8。请求 datagram 上限 1024 字节，超长/畸形回 ERROR 4。
 - 客户端可见 ERROR 文本必须是固定、脱敏常量；**不得包含本地路径、OS 原始错误或内部结构**。文件名进入事件/日志前必须 `sanitize_display_name`。
 - 默认只读、默认绑定回环、默认不开放上传；任何默认值改动需要 ADR 与安全评审。
 
@@ -109,6 +109,7 @@
 - 绑定特权端口失败必须给出可操作提示，**不得**静默回退、提权或改写配置（ADR 0007）。
 - GUI 网卡枚举与目录/保存对话框通过固定绝对路径的 PowerShell/.NET（Unix 为 `hostname`/`zenity`/`kdialog`）辅助进程完成，后台线程执行；不得引入 shell、用户可控参数、提权或手写 unsafe。辅助失败时必须降级或给出可操作错误，不得崩溃。Windows 目录选择器使用**按需预热的常驻 helper**（ADR 0014）：设置页或最近目录菜单打开后预热，路径经 UTF-8 stdin/stdout 传递（不得用 `[Console]::Out` 输出路径，OEM 代码页会破坏非 ASCII 名称）；helper 启动失败或退出时回退一次性 helper；面板关闭时必须 kill helper（包括仍打开的对话框），不得遗留 PowerShell 进程。预热只在用户实际打开相关对话框时发生，不要在启动时无条件常驻。
 - `root_dir` 必须存在且为目录；低端口权限按平台处理，README/security 与 ADR 0007 的表述必须一致，不要笼统写成“Windows 需要管理员”。
+- 设置页「最大块大小」是**预设下拉框**（首项 `Default (65464)`，即协议最大值；其后为降序预设，ADR 0019）；`config.toml` 里非预设的 `block_size` 必须原样保留为额外条目，保存表单不得静默改写。默认 cap 的改动只影响协商上限，客户端不请求 `blksize` 时仍是 512。
 - `config.example.toml` 由 daemon `include_str!` 内嵌，`print-default-config` 必须与文件完全一致；修改示例时同步测试。
 
 ### 3.4 资源、事件与日志
@@ -171,11 +172,11 @@ cargo test --workspace
 cargo build --workspace --release
 ```
 
-当前自动化基线是 **235 tests passed**：build-support 3、core 单元 61、RRQ UDP 集成 29、daemon 单元 15、daemon CLI 集成 5、GUI 单元 121、doctest 1；另有 1 个 ignored 的 Windows 集成测试（`the_warm_helper_closes_its_dialog_on_shutdown`，需桌面会话，手动运行）。daemon 单元新增的 6 项是 ADR 0016 的日志过滤解析（默认级别、裸级别、`target=level`、裸 target、数字/大写级别、非法指令）；GUI 121 项在原有 107 项之上新增单实例 10 项（`single_instance.rs` 7 项：空目录、新锁握手往返、失效锁清理、无关/长度错误文件保护、过期请求、drop 删锁、token 形状；`main.rs` 3 项：启动参数解析、已有面板时进入提示状态、提示文案/回调）和关闭/托盘 4 项（`main.rs`：`server_is_active` 只覆盖 Starting/Running、`InstancePromptWindow` 独立窗口约束、托盘菜单 Show/Quit、关闭提示三选项/回调）：locale 归一化（简中/繁体/其他/缺失）、`Text` 各语言的文案、`.po` 目录一致性（覆盖/无冗余/占位符）、`.slint` 英文源文案约束、`ThemeMode` 解析与 `ui-prefs.txt` 持久化/损坏回退/写失败、BOM 容错、Windows/gsettings/GTK 主题解析、watcher 生命周期；最近根目录菜单的模型重置回归 1 项（`the_recent_menu_model_is_only_rebuilt_when_its_rows_change`）与 `recent-dirs.txt` 的 BOM 容错回归 1 项（`a_byte_order_mark_does_not_hide_the_first_directory`）。
+当前自动化基线是 **240 tests passed**：build-support 3、core 单元 62、RRQ UDP 集成 30、daemon 单元 15、daemon CLI 集成 5、GUI 单元 124、doctest 1；另有 1 个 ignored 的 Windows 集成测试（`the_warm_helper_closes_its_dialog_on_shutdown`，需桌面会话，手动运行）。daemon 单元新增的 6 项是 ADR 0016 的日志过滤解析（默认级别、裸级别、`target=level`、裸 target、数字/大写级别、非法指令）；此前的 GUI 121 项在原有 107 项之上新增单实例 10 项（`single_instance.rs` 7 项：空目录、新锁握手往返、失效锁清理、无关/长度错误文件保护、过期请求、drop 删锁、token 形状；`main.rs` 3 项：启动参数解析、已有面板时进入提示状态、提示文案/回调）和关闭/托盘 4 项（`main.rs`：`server_is_active` 只覆盖 Starting/Running、`InstancePromptWindow` 独立窗口约束、托盘菜单 Show/Quit、关闭提示三选项/回调）：locale 归一化（简中/繁体/其他/缺失）、`Text` 各语言的文案、`.po` 目录一致性（覆盖/无冗余/占位符）、`.slint` 英文源文案约束、`ThemeMode` 解析与 `ui-prefs.txt` 持久化/损坏回退/写失败、BOM 容错、Windows/gsettings/GTK 主题解析、watcher 生命周期；最近根目录菜单的模型重置回归 1 项（`the_recent_menu_model_is_only_rebuilt_when_its_rows_change`）与 `recent-dirs.txt` 的 BOM 容错回归 1 项（`a_byte_order_mark_does_not_hide_the_first_directory`）。块大小默认值改动（ADR 0019）新增 core 单元 1 项、RRQ 集成 1 项、GUI 下拉映射 3 项，当前基线因此为 240 项。
 
 其中 build-support 覆盖 ICO 解析（7 帧、截断/非法/越界拒绝）与 `.res` 的 null 资源、`RT_ICON`/`RT_GROUP_ICON`、帧字节与对齐；GUI 的产品图标测试 `the_product_icon_and_brand_mark_share_one_geometry` 同时校验 `BrandMark` 的 0.75 视窗、`Theme.brand-sheen` 叠加和 RGBA 墨迹比例（与向量标记一致）；关于页仓库链接测试 `the_repository_link_uses_a_fixed_https_address_and_a_shell_free_handler` 校验 HTTPS 地址以及无 shell 的固定命令参数；GUI 根目录相关 13 项覆盖 `LastRoot` 持久化/失效/只读降级、状态目录选择/便携回退、启动优先级（`config.toml` > 记忆根目录 > 未指定）、空根目录拒绝与「未指定根目录」；日志相关 14 项覆盖级别/筛选/单行化/500 行上限/导出格式与写文件/轮询目标；根目录菜单 2 项覆盖未变化行不重建模型、当前标记/新条目/清空仍重建，以及 `recent-dirs.txt` 的 UTF-8 BOM 容错；目录选择 4 项覆盖目录校验、非 ASCII 目录名与 `PICK:` 协议解析，ignored 集成测试覆盖预热 helper 的启动、真实弹窗与关闭。最新复验见 `docs/testing.md`。
 
-release 体积基线（2026-11-24，0.4.0 树；ADR 0010/0011/0012/0013/0014/0015/0016/0017/0018）：GNU x64 `target/release/tftpd-r-server.exe` **1,063,936 B（1.01 MiB）**、`tftpd-r.exe` **9,310,720 B（8.88 MiB）**（比 0.3.1 的 9,036,800 B 增加 273,920 B，+3.03%；新增设置导航/语言/根目录历史、重复启动检测/独立提示窗口、托盘后端、关闭提示与页面内动作按钮；daemon 未变）；0.3.0 及更早的历史数据使用旧名 `tftpd-r.exe`（daemon）/ `tftpd-r-gui.exe`（GUI），已发布的 MSVC x64 归档为 911,872 / 8,694,272 B（0.2.2 为 1,193,984 / 8,641,024 B）。ADR 0016 去掉 daemon 的 `env-filter` 后 GNU daemon 减少 293,888 B（−21.6%）、MSVC daemon 减少 282,112 B（−23.6%）；多语言 `.po` + 双主题使 MSVC GUI 增加 53,248 B（+0.6%）。启用 `system-tray` 后首次完整构建 71.31 s；0.4.0 最终代码重建 6m14s（含设置页布局修正）；纯增量重建 <1 s（构建时间受增量/机器负载影响，体积以最终文件为准）；0.3.1 候选为 117 s（含重命名后的完整重编）；0.3.0 候选为 66.65 s；此前预发布日志过滤构建 57.16 s、语言/主题构建 84 s、0.2.2 版本号变更构建 59.04 s、GUI 增量 51.43 s；首次完整 size-profile 构建约 116.4 s。GNU 与 MSVC 体积不可直接比较。换工具链/平台必须重测，这不是对其他平台的承诺。
+release 体积基线（2026-11-25，0.4.0 之后的块大小下拉树；ADR 0010/0011/0012/0013/0014/0015/0016/0017/0018/0019）：GNU x64 `target/release/tftpd-r-server.exe` **1,063,936 B（1.01 MiB）**、`tftpd-r.exe` **9,363,968 B（8.93 MiB）**（比 0.4.0 的 9,310,720 B 增加 53,248 B，+0.57%，来自块大小下拉与文案；daemon 未变；重建 69 s）；0.4.0 发布基线为 daemon 1,063,936 B / GUI 9,310,720 B（比 0.3.1 的 9,036,800 B 增加 273,920 B，+3.03%；新增设置导航/语言/根目录历史、重复启动检测/独立提示窗口、托盘后端、关闭提示与页面内动作按钮）；0.3.0 及更早的历史数据使用旧名 `tftpd-r.exe`（daemon）/ `tftpd-r-gui.exe`（GUI），已发布的 MSVC x64 归档为 911,872 / 8,694,272 B（0.2.2 为 1,193,984 / 8,641,024 B）。ADR 0016 去掉 daemon 的 `env-filter` 后 GNU daemon 减少 293,888 B（−21.6%）、MSVC daemon 减少 282,112 B（−23.6%）；多语言 `.po` + 双主题使 MSVC GUI 增加 53,248 B（+0.6%）。启用 `system-tray` 后首次完整构建 71.31 s；0.4.0 最终代码重建 6m14s（含设置页布局修正）；纯增量重建 <1 s（构建时间受增量/机器负载影响，体积以最终文件为准）；0.3.1 候选为 117 s（含重命名后的完整重编）；0.3.0 候选为 66.65 s；此前预发布日志过滤构建 57.16 s、语言/主题构建 84 s、0.2.2 版本号变更构建 59.04 s、GUI 增量 51.43 s；首次完整 size-profile 构建约 116.4 s。GNU 与 MSVC 体积不可直接比较。换工具链/平台必须重测，这不是对其他平台的承诺。
 
 其他有用命令：
 

@@ -33,7 +33,9 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use slint::{CloseRequestResponse, Model, ModelRc, Timer, TimerMode, VecModel};
-use tftpd_r_core::config::display_path;
+use tftpd_r_core::config::{
+    display_path, DEFAULT_BLOCK_SIZE, MAX_CONFIG_BLOCK_SIZE, MIN_CONFIG_BLOCK_SIZE,
+};
 use tftpd_r_core::events::{EventBus, EventKind, SessionId, TftpEvent};
 use tftpd_r_core::server::ServerStatus;
 use tftpd_r_core::ServerConfig;
@@ -2122,11 +2124,13 @@ fn read_config(
         return Err(text.select_bind_address().to_string());
     }
     let root_dir = root_from_text(&app.get_settings_root(), text)?;
-    let block_size: u16 = parse_setting(
-        &app.get_settings_block_size(),
-        text.label_block_size(),
-        text,
-    )?;
+    let options = app.get_settings_block_size_options();
+    let index = usize::try_from(app.get_settings_block_size_index()).unwrap_or(usize::MAX);
+    let block_size: u16 = options
+        .row_data(index)
+        .and_then(|entry| u16::try_from(entry.value).ok())
+        .filter(|value| (MIN_CONFIG_BLOCK_SIZE..=MAX_CONFIG_BLOCK_SIZE).contains(value))
+        .ok_or_else(|| text.select_block_size().to_string())?;
     let timeout_secs: u64 = parse_setting(&app.get_settings_timeout(), text.label_timeout(), text)?;
     let max_sessions: usize = parse_setting(
         &app.get_settings_max_sessions(),
@@ -2171,12 +2175,58 @@ fn parse_setting<T: std::str::FromStr>(
         .map_err(|_| messages.number_invalid(label, text))
 }
 
+/// Block-size caps offered by the settings drop-down, in descending order. The
+/// default (the RFC 2348 maximum) is not listed here; it is always the first
+/// entry built by [`block_size_entries`].
+const BLOCK_SIZE_PRESETS: &[u16] = &[32_768, 16_384, 8_192, 4_096, 2_048, 1_468, 1_024, 512];
+
+/// Entries of the "Max block size" drop-down for `current`.
+///
+/// The default cap comes first and is labelled as the default, followed by the
+/// presets in descending order. A configured value that is not a preset is kept
+/// as its own entry, so saving the form never silently rewrites `block_size`.
+fn block_size_entries(current: u16, text: Text) -> Vec<BlockSizeOption> {
+    let mut values: Vec<u16> = BLOCK_SIZE_PRESETS
+        .iter()
+        .copied()
+        .filter(|value| *value != DEFAULT_BLOCK_SIZE)
+        .collect();
+    if current != DEFAULT_BLOCK_SIZE && !values.contains(&current) {
+        values.push(current);
+    }
+    values.sort_unstable_by(|left, right| right.cmp(left));
+    values.dedup();
+
+    let mut entries = Vec::with_capacity(values.len() + 1);
+    entries.push(BlockSizeOption {
+        label: text.block_size_default(DEFAULT_BLOCK_SIZE).into(),
+        value: i32::from(DEFAULT_BLOCK_SIZE),
+    });
+    entries.extend(values.into_iter().map(|value| BlockSizeOption {
+        label: value.to_string().into(),
+        value: i32::from(value),
+    }));
+    entries
+}
+
+/// Selected index for `value`, defaulting to the first (default) entry.
+fn block_size_index(entries: &[BlockSizeOption], value: u16) -> i32 {
+    entries
+        .iter()
+        .position(|entry| u16::try_from(entry.value).ok() == Some(value))
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(0)
+}
+
 fn apply_config_to_settings(app: &AppWindow, state: &mut UiState) {
     let config = state.config.clone();
     app.set_settings_port(config.port.to_string().into());
     // No root selected means an empty field, never the core default path.
     app.set_settings_root(display_root_or_empty(&config.root_dir).into());
-    app.set_settings_block_size(config.block_size.to_string().into());
+    let entries = block_size_entries(config.block_size, state.text);
+    let index = block_size_index(&entries, config.block_size);
+    app.set_settings_block_size_options(ModelRc::new(VecModel::from(entries)));
+    app.set_settings_block_size_index(index);
     app.set_settings_timeout(config.timeout_secs.to_string().into());
     app.set_settings_max_sessions(config.max_sessions.to_string().into());
     let discovered = state.discovered_snapshot().unwrap_or_default();
@@ -2660,6 +2710,50 @@ mod tests {
             .iter()
             .find(|option| option.ip == ip(address))
             .is_some_and(|option| option.selected)
+    }
+
+    #[test]
+    fn the_block_size_dropdown_defaults_to_the_protocol_maximum() {
+        let entries = block_size_entries(DEFAULT_BLOCK_SIZE, en());
+        assert_eq!(DEFAULT_BLOCK_SIZE, 65_464);
+        assert_eq!(entries[0].value, i32::from(DEFAULT_BLOCK_SIZE));
+        assert_eq!(entries[0].label.as_str(), "Default (65464)");
+        assert_eq!(block_size_index(&entries, DEFAULT_BLOCK_SIZE), 0);
+        // The presets follow in descending order and never repeat the default.
+        let values: Vec<i32> = entries.iter().map(|entry| entry.value).collect();
+        assert!(
+            values.windows(2).all(|pair| pair[0] > pair[1]),
+            "{values:?}"
+        );
+        assert_eq!(values.last().copied(), Some(512));
+    }
+
+    #[test]
+    fn the_block_size_dropdown_keeps_a_configured_value_that_is_not_a_preset() {
+        let entries = block_size_entries(1_400, en());
+        let selected = block_size_index(&entries, 1_400);
+        assert_eq!(
+            entries[usize::try_from(selected).expect("index")].value,
+            1_400
+        );
+        // 1400 sorts between 1468 and 1024, so saving the form keeps it as-is.
+        let values: Vec<i32> = entries.iter().map(|entry| entry.value).collect();
+        assert_eq!(
+            values,
+            vec![65_464, 32_768, 16_384, 8_192, 4_096, 2_048, 1_468, 1_400, 1_024, 512]
+        );
+        // A value that is not in the list falls back to the default entry
+        // instead of producing an out-of-range index.
+        assert_eq!(block_size_index(&entries, 8), 0);
+    }
+
+    #[test]
+    fn the_block_size_dropdown_labels_the_default_in_the_startup_language() {
+        let entries = block_size_entries(DEFAULT_BLOCK_SIZE, zh());
+        assert_eq!(entries[0].label.as_str(), "默认（65464）");
+        assert!(entries
+            .iter()
+            .all(|entry| entry.label.as_str() != "Default (65464)"));
     }
 
     #[test]

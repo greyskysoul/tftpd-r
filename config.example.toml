@@ -38,9 +38,12 @@ overwrite = false
 max_file_bytes = 67108864
 
 # Largest `blksize` the server will negotiate (RFC 2348 range is 8..=65464).
-# 512 is the conservative RFC 1350 baseline; raise it (for example 1468) for
-# faster transfers on a trusted LAN. The client may negotiate a smaller value.
-block_size = 512
+# The default is the protocol maximum: clients such as UEFI/PXE firmware that
+# ask for a larger block size keep it instead of being clamped to 512, which
+# makes kernel/image downloads much faster. The client still chooses the value
+# it uses (a client that requests nothing stays at 512). Lower this (for
+# example 1468) on a lossy link where large UDP datagrams fragment badly.
+block_size = 65464
 
 # Retransmission timeout in seconds (RFC 2349 range is 1..=255).
 timeout_secs = 3

@@ -15,6 +15,19 @@ raised again from the tray, a later launch’s prompt, or `--activate-only`.
 There is no TFTP protocol, TOML schema, read-only behaviour or
 security-default change.
 
+### Unreleased next patch: block-size cap default (ADR 0019)
+
+The `block_size` cap now defaults to the RFC 2348 maximum (65,464) instead of
+512, and the panel offers the cap as a drop-down ("Default (65464)" plus
+presets, keeping any non-preset value from `config.toml` unchanged). UEFI/PXE
+firmware clients that request a larger `blksize` are no longer clamped to 512,
+which was the measured cause of slow kernel downloads on a real target machine.
+There is no protocol, TOML-schema, read-only or security-default change; clients
+that request no `blksize` still get 512, and lossy links can select 1468 or
+lower. The post-change target-machine timing and the exact client/firmware/
+build/hash evidence are still to be recorded in [testing.md](testing.md). See
+[ADR 0019](adr/0019-default-block-size-maximum.md).
+
 `0.3.1` was a packaging and executable-rename patch release on `0.3.0`. The CLI
 daemon builds as `tftpd-r-server` and the desktop panel as `tftpd-r`; release
 archives no longer include a standalone `.ico` file. Scripts and service

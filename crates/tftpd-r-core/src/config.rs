@@ -29,8 +29,14 @@ pub const MAX_BIND_ADDRESSES: usize = 16;
 pub const MIN_CONFIG_BLOCK_SIZE: u16 = 8;
 /// Maximum allowed `block_size` (RFC 2348).
 pub const MAX_CONFIG_BLOCK_SIZE: u16 = 65_464;
-/// Default maximum block size offered to clients (baseline RFC 1350 value).
-pub const DEFAULT_BLOCK_SIZE: u16 = 512;
+/// Default `blksize` cap: the RFC 2348 maximum.
+///
+/// This is only a cap, so the client still chooses the value it will use (a
+/// client that sends no `blksize` option stays on the RFC 1350 baseline of 512).
+/// Capping at 512 made UEFI/PXE clients that ask for a larger block size fall
+/// back to 512 and transfer slowly, so the default now accepts anything the
+/// protocol allows. See ADR 0019.
+pub const DEFAULT_BLOCK_SIZE: u16 = MAX_CONFIG_BLOCK_SIZE;
 /// Default per-transfer timeout.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 3;
 /// Default retransmission count before a transfer is failed.
@@ -381,7 +387,7 @@ mod tests {
     #[test]
     fn default_config_is_safe() {
         let config = ServerConfig::default();
-        assert_eq!(config.block_size, 512);
+        assert_eq!(config.block_size, DEFAULT_BLOCK_SIZE);
         assert_eq!(config.max_sessions, DEFAULT_MAX_SESSIONS);
         assert!(!config.allow_upload);
         assert!(!config.overwrite);
@@ -392,6 +398,15 @@ mod tests {
         );
         assert!(crate::error::is_privileged_port(config.port));
         assert!(config.effective_bind_addresses()[0].is_loopback());
+    }
+
+    #[test]
+    fn the_default_block_size_cap_is_the_protocol_maximum() {
+        // ADR 0019: the cap defaults to the RFC 2348 maximum so a client that
+        // negotiates a large block size is not silently held back to 512.
+        assert_eq!(DEFAULT_BLOCK_SIZE, 65_464);
+        assert_eq!(DEFAULT_BLOCK_SIZE, MAX_CONFIG_BLOCK_SIZE);
+        assert!((MIN_CONFIG_BLOCK_SIZE..=MAX_CONFIG_BLOCK_SIZE).contains(&DEFAULT_BLOCK_SIZE));
     }
 
     #[test]
@@ -437,7 +452,7 @@ surprise = true
         let (dir, _config) = temp_root();
         let text = format!("root_dir = {:?}\n", dir.path().to_string_lossy());
         let parsed = ServerConfig::from_toml_str(&text).expect("parse");
-        assert_eq!(parsed.block_size, 512);
+        assert_eq!(parsed.block_size, DEFAULT_BLOCK_SIZE);
         assert!(!parsed.allow_upload);
         assert!(!parsed.overwrite);
         assert_eq!(parsed.port, 69);
