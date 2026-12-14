@@ -538,6 +538,36 @@ impl Text {
         )
     }
 
+    /// The embedded server was started automatically when the panel opened.
+    #[must_use]
+    pub fn auto_starting(self, bind: &str, root: &str) -> String {
+        text!(
+            self,
+            format!("Auto-start: starting the TFTP server on {bind}, root: {root}."),
+            format!("自动启动：正在 {bind} 上启动 TFTP 服务，根目录：{root}。")
+        )
+    }
+
+    /// The auto-start preference was enabled for the next launch.
+    #[must_use]
+    pub fn auto_start_enabled(self) -> &'static str {
+        text!(
+            self,
+            "The server will start automatically the next time the panel opens.",
+            "下次打开面板时将自动启动服务。"
+        )
+    }
+
+    /// The auto-start preference was disabled for the next launch.
+    #[must_use]
+    pub fn auto_start_disabled(self) -> &'static str {
+        text!(
+            self,
+            "The server will no longer start automatically when the panel opens.",
+            "下次打开面板时将不再自动启动服务。"
+        )
+    }
+
     /// The server could not be started or restarted.
     #[must_use]
     pub fn service_start_failed(self, restart: bool, message: &str) -> String {
@@ -609,6 +639,16 @@ impl Text {
             self,
             format!("Cannot remember the appearance setting: {error}; it applies only until the panel closes."),
             format!("无法记住外观设置：{error}；仅本次运行有效。")
+        )
+    }
+
+    /// The auto-start preference could not be written to the state file.
+    #[must_use]
+    pub fn auto_start_preference_not_saved(self, error: &str) -> String {
+        text!(
+            self,
+            format!("Cannot remember the auto-start setting: {error}; the next launch keeps the previous choice."),
+            format!("无法记住自动启动设置：{error}；下次启动将保持原选择。")
         )
     }
 
@@ -1312,6 +1352,8 @@ mod tests {
             en.opening_folder_picker(),
             en.service_stopping(),
             en.service_stopped(),
+            en.auto_start_enabled(),
+            en.auto_start_disabled(),
             en.settings_saved_restarting(),
             en.settings_saved_restart_failed(),
             en.settings_saved_next_start(),
@@ -1350,6 +1392,8 @@ mod tests {
             zh.opening_folder_picker(),
             zh.service_stopping(),
             zh.service_stopped(),
+            zh.auto_start_enabled(),
+            zh.auto_start_disabled(),
             zh.settings_saved_restarting(),
             zh.settings_saved_restart_failed(),
             zh.settings_saved_next_start(),
@@ -1386,6 +1430,16 @@ mod tests {
             en.activated_from_another_instance(7),
             zh.activated_from_another_instance(7),
             "message not translated: activated_from_another_instance"
+        );
+        assert_ne!(
+            en.auto_starting("127.0.0.1:69", "C:/share"),
+            zh.auto_starting("127.0.0.1:69", "C:/share"),
+            "message not translated: auto_starting"
+        );
+        assert_ne!(
+            en.auto_start_preference_not_saved("denied"),
+            zh.auto_start_preference_not_saved("denied"),
+            "message not translated: auto_start_preference_not_saved"
         );
         assert_ne!(
             en.window_show_failed("denied"),

@@ -123,6 +123,9 @@ export component AppWindow inherits Window {
     in-out property <int> settings-block-size-index: 0;
     in-out property <string> settings-timeout: "3";
     in-out property <string> settings-max-sessions: "16";
+    // Start the embedded server together with the panel; a panel preference
+    // stored in `ui-prefs.txt`, not part of the server configuration.
+    in-out property <bool> settings-auto-start: true;
     in-out property <string> settings-error: "";
     in-out property <string> settings-hint: "";
     // 0 = follow the system, 1 = light, 2 = dark.
@@ -247,6 +250,7 @@ export component AppWindow inherits Window {
         block-size-index <=> root.settings-block-size-index;
         timeout-secs <=> root.settings-timeout;
         max-sessions <=> root.settings-max-sessions;
+        auto-start <=> root.settings-auto-start;
         theme-mode <=> root.theme-mode;
         language-mode <=> root.language-mode;
         recent-dirs: root.recent-dirs;

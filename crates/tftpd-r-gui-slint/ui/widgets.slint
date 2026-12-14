@@ -265,6 +265,46 @@ export component DisabledCheckRow inherits Rectangle {
     }
 }
 
+// Editable checkbox row for panel preferences.
+export component CheckRow inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked: true;
+
+    height: 24px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 7px;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: root.checked ? Theme.accent : Theme.panel-border-strong;
+            background: root.checked ? Theme.accent : Theme.panel-bg;
+            if root.checked : MaterialIcon {
+                path-data: Icons.check;
+                tint: Theme.on-accent;
+                icon-size: 11px;
+                x: 2.5px;
+                y: 2.5px;
+            }
+        }
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
 // Square, icon-only button (dialog close, table actions).
 export component IconButton inherits Rectangle {
     in property <string> icon-data;

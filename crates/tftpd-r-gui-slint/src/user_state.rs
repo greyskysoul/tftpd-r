@@ -22,8 +22,8 @@ pub const RECENT_DIRS_FILE: &str = "recent-dirs.txt";
 pub const LAST_ROOT_FILE: &str = "last-root.txt";
 /// File with one-time setup flags.
 pub const SETUP_STATE_FILE: &str = "ui-state.txt";
-/// File with the panel's display preferences (the theme choice and the
-/// language preference).
+/// File with the panel's preferences (the theme choice, the language preference
+/// and whether the embedded server starts with the panel).
 pub const UI_PREFS_FILE: &str = "ui-prefs.txt";
 
 /// Portable state directory used when the per-user configuration directory
@@ -270,14 +270,18 @@ impl LastRoot {
     }
 }
 
-/// One-time setup state persisted for the current user.
+/// One-time UI state persisted for the current user: whether the setup dialog
+/// was already shown and whether the panel has ever completed a launch.
 ///
 /// The first launch of the panel opens the settings dialog so the operator can
 /// choose the root directory and bind addresses; this flag makes that happen
-/// once instead of on every unconfigured launch.
+/// once instead of on every unconfigured launch. The launch marker is what
+/// keeps the automatic server start (see [`UiPrefs::auto_start`]) off on the
+/// very first launch, when there is no usable configuration yet.
 pub struct SetupState {
     storage: Option<PathBuf>,
     shown: bool,
+    launched: bool,
 }
 
 impl SetupState {
@@ -293,6 +297,29 @@ impl SetupState {
         !self.shown
     }
 
+    /// Whether this is the first launch for the current profile.
+    ///
+    /// A profile that already recorded `setup-shown=true` necessarily ran the
+    /// panel before (the flag is only written from the startup path), so an
+    /// upgraded profile is not treated as a first launch just because the
+    /// explicit launch marker did not exist yet.
+    #[must_use]
+    pub fn is_first_launch(&self) -> bool {
+        !self.launched
+    }
+
+    /// Remember that the panel has launched (best effort).
+    ///
+    /// Called by the normal startup path only; `--smoke-test` and the screenshot
+    /// previews do not consume the first-launch state.
+    pub fn mark_launched(&mut self) {
+        if self.launched {
+            return;
+        }
+        self.launched = true;
+        self.save();
+    }
+
     /// Remember that the setup dialog was shown. Best effort: the in-memory
     /// flag is set even when the profile directory is read-only.
     pub fn mark_setup_shown(&mut self) {
@@ -304,11 +331,17 @@ impl SetupState {
     }
 
     fn load_from(storage: Option<PathBuf>) -> Self {
-        let shown = storage
+        let text = storage
             .as_ref()
             .and_then(|path| read_state_text(path))
-            .is_some_and(|text| text.lines().any(|line| line.trim() == "setup-shown=true"));
-        Self { storage, shown }
+            .unwrap_or_default();
+        let shown = text.lines().any(|line| line.trim() == "setup-shown=true");
+        let launched = text.lines().any(|line| line.trim() == "launched=true") || shown;
+        Self {
+            storage,
+            shown,
+            launched,
+        }
     }
 
     fn save(&self) {
@@ -318,24 +351,34 @@ impl SetupState {
         if let Some(parent) = storage.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        // Both flags share the file; writing one must not forget the other.
+        let mut text = String::new();
+        if self.launched {
+            text.push_str("launched=true\n");
+        }
+        if self.shown {
+            text.push_str("setup-shown=true\n");
+        }
         // Best effort: a read-only profile must not break the panel.
-        let _ = std::fs::write(storage, "setup-shown=true\n");
+        let _ = std::fs::write(storage, text);
     }
 }
 
-/// Persistent display preferences of the panel.
+/// Persistent preferences of the panel.
 ///
-/// The theme choice and the language preference. Unlike the server
-/// configuration these are local display preferences: they are not part of
-/// `ServerConfig`, never affect the TFTP server and are stored in their own
-/// small state file so the setup flag and the remembered root keep their
-/// meaning. The theme applies immediately; the language preference is resolved
-/// at the next start, because the running process renders its log and native
-/// dialog titles only once.
+/// The theme choice, the language preference and whether the embedded server
+/// starts with the panel. Unlike the server configuration these are local
+/// panel preferences: they are not part of `ServerConfig` and are stored in
+/// their own small state file so the setup flag and the remembered root keep
+/// their meaning. The theme applies immediately; the language preference is
+/// resolved at the next start, because the running process renders its log and
+/// native dialog titles only once. The auto-start flag is read at the next
+/// launch and never changes the server configuration or its bind addresses.
 pub struct UiPrefs {
     storage: Option<PathBuf>,
     theme_mode: ThemeMode,
     language_preference: LanguagePreference,
+    auto_start: bool,
 }
 
 impl UiPrefs {
@@ -358,6 +401,14 @@ impl UiPrefs {
         self.language_preference
     }
 
+    /// Whether the embedded server starts with the panel. Enabled by default;
+    /// the startup path additionally requires a previous launch and a usable
+    /// configuration before it actually starts anything.
+    #[must_use]
+    pub fn auto_start(&self) -> bool {
+        self.auto_start
+    }
+
     /// Preferences without a storage file, for tests in other modules.
     #[cfg(test)]
     #[must_use]
@@ -366,6 +417,7 @@ impl UiPrefs {
             storage: None,
             theme_mode: ThemeMode::System,
             language_preference: LanguagePreference::System,
+            auto_start: true,
         }
     }
 
@@ -398,9 +450,22 @@ impl UiPrefs {
         self.save()
     }
 
+    /// Remember whether the server should start with the panel and write the
+    /// state file. The change takes effect on the next launch; the running
+    /// server is not started or stopped by this call.
+    ///
+    /// # Errors
+    ///
+    /// Returns the filesystem error when the state file cannot be written.
+    pub fn set_auto_start(&mut self, enabled: bool) -> std::io::Result<()> {
+        self.auto_start = enabled;
+        self.save()
+    }
+
     fn load_from(storage: Option<PathBuf>) -> Self {
         let mut theme_mode = ThemeMode::System;
         let mut language_preference = LanguagePreference::System;
+        let mut auto_start = true;
         if let Some(text) = storage
             .as_ref()
             .and_then(|storage| read_state_text(storage))
@@ -415,6 +480,13 @@ impl UiPrefs {
                     if let Some(preference) = LanguagePreference::parse(value) {
                         language_preference = preference;
                     }
+                } else if let Some(value) = line.strip_prefix("auto-start=") {
+                    match value.trim() {
+                        "true" => auto_start = true,
+                        "false" => auto_start = false,
+                        // An unreadable value keeps the enabled default.
+                        _ => {}
+                    }
                 }
             }
         }
@@ -422,6 +494,7 @@ impl UiPrefs {
             storage,
             theme_mode,
             language_preference,
+            auto_start,
         }
     }
 
@@ -435,9 +508,10 @@ impl UiPrefs {
         std::fs::write(
             storage,
             format!(
-                "theme-mode={}\nlanguage={}\n",
+                "theme-mode={}\nlanguage={}\nauto-start={}\n",
                 self.theme_mode.as_str(),
-                self.language_preference.as_str()
+                self.language_preference.as_str(),
+                self.auto_start
             ),
         )
     }
@@ -587,6 +661,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("temp dir");
         let state = SetupState::load_from(Some(state_path(temp.path())));
         assert!(state.should_show_setup());
+        assert!(state.is_first_launch());
     }
 
     #[test]
@@ -599,6 +674,49 @@ mod tests {
 
         let reloaded = SetupState::load_from(Some(storage));
         assert!(!reloaded.should_show_setup());
+    }
+
+    #[test]
+    fn marking_the_launch_survives_a_reload_and_keeps_the_setup_flag() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let storage = state_path(temp.path());
+        let mut state = SetupState::load_from(Some(storage.clone()));
+        state.mark_setup_shown();
+        state.mark_launched();
+
+        let reloaded = SetupState::load_from(Some(storage.clone()));
+        assert!(!reloaded.is_first_launch());
+        assert!(!reloaded.should_show_setup());
+        let text = std::fs::read_to_string(&storage).expect("read state");
+        assert!(text.contains("launched=true"), "{text:?}");
+        assert!(text.contains("setup-shown=true"), "{text:?}");
+    }
+
+    #[test]
+    fn a_shown_setup_flag_proves_the_panel_ran_before() {
+        // Profiles created before the launch marker existed only recorded
+        // `setup-shown=true`; they must not be treated as a first launch again
+        // after upgrading (that would suppress the automatic start once).
+        let temp = tempfile::tempdir().expect("temp dir");
+        let storage = state_path(temp.path());
+        std::fs::write(&storage, "setup-shown=true\n").expect("write state");
+        let state = SetupState::load_from(Some(storage));
+        assert!(!state.is_first_launch());
+        assert!(!state.should_show_setup());
+    }
+
+    #[test]
+    fn a_shown_setup_flag_alone_marks_a_previous_launch_after_reload() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let storage = state_path(temp.path());
+        let mut state = SetupState::load_from(Some(storage.clone()));
+        // Writing the setup flag does not turn the current process into a
+        // "previous launch" while it is still running...
+        state.mark_setup_shown();
+        assert!(state.is_first_launch());
+        // ...but an exit before `mark_launched` must not make the next start
+        // behave like a first launch again.
+        assert!(!SetupState::load_from(Some(storage)).is_first_launch());
     }
 
     #[test]
@@ -641,7 +759,7 @@ mod tests {
         assert_eq!(prefs.theme_mode(), ThemeMode::Dark);
         assert_eq!(
             std::fs::read_to_string(&storage).expect("read preference"),
-            "theme-mode=dark\nlanguage=system\n"
+            "theme-mode=dark\nlanguage=system\nauto-start=true\n"
         );
         assert_eq!(
             UiPrefs::load_from(Some(storage.clone())).theme_mode(),
@@ -678,7 +796,7 @@ mod tests {
         assert_eq!(prefs.language_preference(), LanguagePreference::ZhCn);
         assert_eq!(
             std::fs::read_to_string(&storage).expect("read preference"),
-            "theme-mode=system\nlanguage=zh-CN\n"
+            "theme-mode=system\nlanguage=zh-CN\nauto-start=true\n"
         );
         assert_eq!(
             UiPrefs::load_from(Some(storage.clone())).language_preference(),
@@ -692,6 +810,38 @@ mod tests {
         let reloaded = UiPrefs::load_from(Some(storage));
         assert_eq!(reloaded.theme_mode(), ThemeMode::Dark);
         assert_eq!(reloaded.language_preference(), LanguagePreference::ZhCn);
+    }
+
+    #[test]
+    fn the_auto_start_preference_defaults_to_on_and_round_trips() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let storage = temp.path().join(UI_PREFS_FILE);
+        let mut prefs = UiPrefs::load_from(Some(storage.clone()));
+        assert!(prefs.auto_start(), "auto-start is enabled by default");
+
+        prefs.set_auto_start(false).expect("write the preference");
+        assert!(!prefs.auto_start());
+        assert_eq!(
+            std::fs::read_to_string(&storage).expect("read preference"),
+            "theme-mode=system\nlanguage=system\nauto-start=false\n"
+        );
+        assert!(!UiPrefs::load_from(Some(storage.clone())).auto_start());
+
+        prefs
+            .set_auto_start(true)
+            .expect("overwrite the preference");
+        assert!(UiPrefs::load_from(Some(storage)).auto_start());
+
+        // A file written before the setting existed keeps the enabled default.
+        let legacy = temp.path().join("legacy-prefs.txt");
+        std::fs::write(&legacy, "theme-mode=dark\n").expect("write legacy preference");
+        assert!(UiPrefs::load_from(Some(legacy)).auto_start());
+
+        // An unreadable value falls back to the default instead of silently
+        // disabling the automatic start.
+        let corrupt = temp.path().join("corrupt-prefs.txt");
+        std::fs::write(&corrupt, "auto-start=maybe\n").expect("write corrupt preference");
+        assert!(UiPrefs::load_from(Some(corrupt)).auto_start());
     }
 
     #[test]
@@ -760,10 +910,15 @@ mod tests {
         // first key would never match and the value would be silently ignored.
         let temp = tempfile::tempdir().expect("temp dir");
         let theme = temp.path().join(UI_PREFS_FILE);
-        std::fs::write(&theme, "\u{feff}theme-mode=dark\nlanguage=zh-CN\n").expect("write theme");
+        std::fs::write(
+            &theme,
+            "\u{feff}theme-mode=dark\nlanguage=zh-CN\nauto-start=false\n",
+        )
+        .expect("write theme");
         let theme = UiPrefs::load_from(Some(theme));
         assert_eq!(theme.theme_mode(), ThemeMode::Dark);
         assert_eq!(theme.language_preference(), LanguagePreference::ZhCn);
+        assert!(!theme.auto_start());
 
         let setup = temp.path().join(SETUP_STATE_FILE);
         std::fs::write(&setup, "\u{feff}setup-shown=true\n").expect("write setup");

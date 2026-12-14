@@ -178,8 +178,14 @@ msgstr "大小"
 msgid "Start"
 msgstr "启动"
 
+msgid "Start the TFTP server when the panel opens"
+msgstr "面板启动时自动启动 TFTP 服务"
+
 msgid "State"
 msgstr "状态"
+
+msgid "Only applies after the first start and when the configuration is valid."
+msgstr "仅在非首次启动且配置有效时生效。"
 
 msgid "Stop"
 msgstr "停止"

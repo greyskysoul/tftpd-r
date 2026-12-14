@@ -13,9 +13,14 @@ risks. It is intentionally specific about what is **not** protected.
   modest concurrency, 64 MiB file limit. The **daemon and `ServerConfig`
   defaults** listen on `127.0.0.1:69`. The desktop panel's first-run form
   preselects "全部网络 (0.0.0.0)" when no valid `config.toml` exists, because the
-  panel is normally used for LAN sharing; it still only starts after the
-  operator presses 启动 and the picker labels the wildcard explicitly. Use the
-  loopback entry (or a concrete interface address) for local-only use.
+  panel is normally used for LAN sharing; the panel starts the server only after
+  the operator presses 启动 (or, from the second launch on, when the default-on
+  "start with the panel" preference and a valid configuration allow it), and the
+  picker labels the wildcard explicitly. The automatic start never changes the
+  bind list or root: it exposes exactly the saved configuration, which for a
+  GUI-only profile that accepted the first-run default is the wildcard. Clear
+  the checkbox, or pick the loopback entry (or a concrete interface address),
+  for local-only use.
 - Bind to loopback unless a LAN deployment is intentional. For LAN use, restrict
   the firewall to the client subnet, run the daemon under a dedicated
   low-privilege account and export a dedicated directory containing only files
@@ -47,6 +52,7 @@ risks. It is intentionally specific about what is **not** protected.
 | Configuration mistakes | `deny_unknown_fields`, range validation, root existence check, explicit rejection of uploads/overwrite, loopback default in core/daemon, bind list bounded to 16 unicast addresses and bound all-or-nothing. |
 | Multiple listen addresses widening exposure | Only the configured addresses are bound; `0.0.0.0`/`::` are explicit wildcards, other same-family entries are collapsed rather than duplicated. A single unbindable address aborts the start instead of serving a silently reduced set. |
 | Automatic restart after a setting/root change | Only when the server is `Starting`/`Running` and no transfer is active; active downloads are never aborted. A change with active transfers is stored for a later manual restart. A deliberate stop (`Stopping`) is never turned back into a start. |
+| Automatic start with the panel | Off on the first launch, while the startup setup dialog is open, when no usable configuration exists, when `config.toml` is rejected as unreadable/invalid, while the second-launch prompt is open, and in development runs. It never changes the bind list or root and never elevates; it only removes the manual 启动 click for the saved configuration. The preference is stored outside `config.toml`, is on by default and can be disabled before the next launch. |
 | Helper processes used by the GUI | Fixed absolute programs, fixed arguments, no shell; the initial directory is passed via an environment variable and validated; discovery has a 5 s timeout; the GUI never requests elevation. |
 
 ## Filesystem sandbox
@@ -160,13 +166,15 @@ is network ACL/firewall or loopback-only binding, not the protocol implementatio
 | GUI remembered root | 1 canonicalised path in a per-user local state file |
 | GUI first-run flag | one boolean in a per-user local state file |
 | GUI appearance choice | one `system`/`light`/`dark` word in a per-user local state file |
+| GUI auto-start preference | one `true`/`false` word in the per-user `ui-prefs.txt`; it never changes the bind list or root |
 | System theme probe | one helper process at startup, then one every 30 s while following the system, 3 s timeout |
 | Shutdown drain | `shutdown_grace_secs` (default 5) |
 
 The GUI writes four small local state files under the current user's profile:
 `recent-dirs.txt` (up to eight absolute directory paths), `last-root.txt` (the
 root of the last successful start or explicit selection), `ui-state.txt`
-(one `setup-shown` flag) and `ui-prefs.txt` (one `theme-mode` word). If that
+(`setup-shown` and `launched` flags) and `ui-prefs.txt` (`theme-mode`,
+`language` and `auto-start` keys). If that
 profile directory cannot be created, the same
 files go to a portable `.tftpd-r` directory beside the executable, then in the
 working directory; the choice is logged. They contain no credentials and are

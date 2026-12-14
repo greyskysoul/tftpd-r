@@ -135,6 +135,12 @@ from its working directory and does not write that file.
   all-network picker option, recent-root clearing, and automatic restart only
   when settings change while the server is idle are implemented. See
   [ADR 0009](adr/0009-gui-first-run-and-auto-restart.md).
+- **Automatic start with the panel (unreleased).** A default-on Server-page
+  setting stored in `ui-prefs.txt` can start the embedded server on later
+  launches when the effective configuration is valid; the first launch, an
+  invalid `config.toml`, an unusable root and development runs never start
+  automatically. The first local fmt/clippy/test/build and smoke-test run is
+  recorded in [testing.md](testing.md). See [ADR 0020](adr/0020-gui-auto-start.md).
 - **R3 (INI) was withdrawn.** Configuration remains TOML.
 
 ### Feature and patch releases

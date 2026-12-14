@@ -246,6 +246,22 @@ The GUI crate stays deliberately small:
   a WARN (the next launch will not restore it); a stored entry that is no longer
   a directory is reported as a WARN on the next launch, and a valid
   `config.toml` that overrides it is reported too.
+- **Automatic server start.** The Server page has a "Start the TFTP server when
+  the panel opens" checkbox, stored as `auto-start=true|false` in
+  `ui-prefs.txt` and enabled by default. It is a panel preference, not part of
+  `ServerConfig`: saving it never rewrites the bind/root values and never starts
+  or restarts the running server; it applies to the next launch. On startup the
+  panel starts the embedded server by itself only when the preference is on, the
+  profile has launched before (`launched=true` in `ui-state.txt`; an existing
+  `setup-shown=true` counts as a previous launch), no `config.toml` was rejected
+  as unreadable/invalid, the effective configuration passes the same checks as a
+  manual start (selected existing root, non-zero port, `ServerConfig::validate`),
+  the startup setup dialog is not open, no "already running" prompt is open and
+  this is not a development run. A successful automatic start takes the normal
+  running-state path (root/config bookkeeping, remembered root, log line); a
+  failure is logged and leaves the panel stopped, exactly like a failed manual
+  start. See
+  [ADR 0020](adr/0020-gui-auto-start.md).
 - **Second launch.** `src/single_instance.rs` owns an advisory lock file per
   running panel (`instance-<token>.lock`, refreshed from the UI timer every 3 s,
   stale after 15 s) plus a `activate-request-*.req` / `activate-ack-*.ack`
@@ -338,10 +354,12 @@ The GUI crate stays deliberately small:
   configured/running root is not history and is unaffected. It is local UI
   state, not part of `ServerConfig`, and write failures are ignored so a
   read-only profile still runs the panel.
-- `src/user_state.rs` selects the state directory and stores the one-time setup
-  flag (`ui-state.txt`), the remembered root (`last-root.txt`, one canonical
-  path written on a successful start or an explicit selection) and the
-  appearance choice (`ui-prefs.txt`, `theme-mode=system|light|dark`). The
+- `src/user_state.rs` selects the state directory and stores the one-time UI
+  flags (`ui-state.txt`: `setup-shown` and the `launched` marker used by the
+  automatic start), the remembered root (`last-root.txt`, one canonical path
+  written on a successful start or an explicit selection) and the panel
+  preferences (`ui-prefs.txt`: `theme-mode=system|light|dark`,
+  `language=system|en|zh-CN`, `auto-start=true|false`). The
   recent-root file uses the same directory helper. The per-user configuration
   directory is
   preferred; if it cannot be created (restricted profile or a

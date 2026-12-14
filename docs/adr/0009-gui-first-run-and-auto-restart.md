@@ -2,6 +2,10 @@
 
 - **Status:** accepted
 - **Date:** 2026-11-20
+- **Amended by:** [ADR 0020](0020-gui-auto-start.md) — a later launch may now
+  start the server automatically when the operator left auto-start enabled and
+  the effective configuration is valid. The first launch still waits for an
+  explicit 启动.
 
 ## Context
 
@@ -42,7 +46,9 @@ changes:
   start preselects "全部网络". This is a **GUI form default only**:
   `ServerConfig::default()` and the daemon still default to
   `127.0.0.1:69`, and the server never starts without an explicit 启动 from the
-  operator. The panel does not write `config.toml`; persisted configuration
+  operator on the first launch. From the second launch on, ADR 0020 allows the
+  default-on auto-start preference to start the saved configuration without a
+  click. The panel does not write `config.toml`; persisted configuration
   remains a daemon/TOML responsibility.
 
 ### Address picker rules
@@ -101,8 +107,10 @@ changes:
 - The GUI's unconfigured default widens the exposed surface compared with the
   core default. This is deliberate for the LAN-sharing use case and is called
   out in the picker, README and security notes; read-only mode and the explicit
-  启动 requirement remain in place. Operators who want loopback must deselect
-  "全部网络" and choose "本地回环".
+  启动 requirement on the first launch remain in place. ADR 0020 adds the
+  default-on automatic start for later launches; it does not change the saved
+  bind list, so operators who want loopback must deselect "全部网络" and choose
+  "本地回环".
 - Automatic restarts happen only for idle servers. A transfer-heavy deployment
   keeps the old configuration until the operator restarts; the WARN log says so.
 - The clear button is destructive but only affects local history; it has no

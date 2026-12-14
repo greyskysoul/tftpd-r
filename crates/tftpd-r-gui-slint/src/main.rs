@@ -611,6 +611,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // neither does a second launch whose operator is still choosing between the
     // running panel and a new instance.
     let mut setup = SetupState::load();
+    // Captured before the flag is written: the automatic server start is
+    // suppressed on the very first launch, even when a `config.toml` already
+    // exists. From the second launch on the effective configuration decides.
+    let first_launch = setup.is_first_launch();
     let show_setup = preview.is_none()
         && !smoke_test
         && state.single_instance_prompt.is_none()
@@ -619,6 +623,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if show_setup {
         app.set_settings_open(true);
         setup.mark_setup_shown();
+    }
+    // Development runs must not consume the first-launch state (otherwise a
+    // screenshot/smoke run would silently enable auto-start for the next real
+    // launch). The "already running" prompt still counts as a launch of this
+    // profile; the marker only gates the automatic start, it does not start
+    // anything while the operator has not decided.
+    if preview.is_none() && !smoke_test {
+        setup.mark_launched();
     }
 
     // Development aid for UI screenshots and manual layout checks: open a
@@ -748,8 +760,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_single_instance(&mut state.borrow_mut(), &single_instance);
     }
 
-    apply_status(&app, &ServerStatus::Stopped, &state.borrow());
     install_callbacks(&app, &controller, &state, &theme_watcher_slot, &tray);
+
+    // Automatic server start. This is a panel preference (default on) and is
+    // deliberately limited to launches that already happened before and whose
+    // effective configuration can actually be served. A first launch keeps the
+    // operator in control of the initial setup, and an unreadable `config.toml`
+    // must not silently start the fallback configuration (whose GUI default is
+    // the wildcard address).
+    {
+        let mut state = state.borrow_mut();
+        if auto_start_allowed(AutoStartConditions {
+            enabled: state.prefs.auto_start(),
+            first_launch,
+            config_file_usable: initial.error().is_none(),
+            config_usable: server_configuration_is_usable(&state.config),
+            setup_dialog: show_setup,
+            single_instance_prompt: state.single_instance_prompt.is_some(),
+            development_run: preview.is_some() || smoke_test,
+        }) {
+            start_server_automatically(&controller, &mut state);
+        }
+        let status = controller.borrow_mut().poll_status();
+        apply_status(&app, &status, &state);
+    }
 
     let timer = Timer::default();
     {
@@ -1624,6 +1658,28 @@ fn install_callbacks(
                             state.push_log(LogLevel::Info, message);
                         }
                     }
+                    // The auto-start checkbox is a panel preference, not server
+                    // configuration: it is stored with the settings but never
+                    // changes the running server or the bind/root values.
+                    let requested_auto_start = app.get_settings_auto_start();
+                    if state.prefs.auto_start() != requested_auto_start {
+                        match state.prefs.set_auto_start(requested_auto_start) {
+                            Ok(()) => {
+                                let message = if requested_auto_start {
+                                    state.text.auto_start_enabled()
+                                } else {
+                                    state.text.auto_start_disabled()
+                                };
+                                state.push_log(LogLevel::Info, message);
+                            }
+                            Err(error) => {
+                                let message = state
+                                    .text
+                                    .auto_start_preference_not_saved(&error.to_string());
+                                state.push_log(LogLevel::Warn, message);
+                            }
+                        }
+                    }
                     app.set_settings_error("".into());
                     app.set_settings_hint("".into());
                     app.set_settings_open(false);
@@ -2229,6 +2285,7 @@ fn apply_config_to_settings(app: &AppWindow, state: &mut UiState) {
     app.set_settings_block_size_index(index);
     app.set_settings_timeout(config.timeout_secs.to_string().into());
     app.set_settings_max_sessions(config.max_sessions.to_string().into());
+    app.set_settings_auto_start(state.prefs.auto_start());
     let discovered = state.discovered_snapshot().unwrap_or_default();
     state.rebuild_address_options(&config.bind_addresses, &discovered);
     apply_address_options(app, state);
@@ -2412,6 +2469,79 @@ fn status_key(status: &ServerStatus) -> i32 {
         ServerStatus::Stopping => 3,
         ServerStatus::Stopped => 0,
         ServerStatus::Failed { .. } => 4,
+    }
+}
+
+/// Inputs of the startup decision for the automatic server start.
+///
+/// Kept as plain booleans so the rule can be tested without a window, a state
+/// directory or a server socket.
+#[derive(Debug, Clone, Copy)]
+struct AutoStartConditions {
+    /// The panel preference (`ui-prefs.txt`), enabled by default.
+    enabled: bool,
+    /// This is the first launch of the profile (see `SetupState`).
+    first_launch: bool,
+    /// No `config.toml`, or one that was read successfully. An unreadable or
+    /// invalid file must not auto-start the fallback configuration.
+    config_file_usable: bool,
+    /// The effective configuration can be served: a selected root directory
+    /// that exists, a non-test port and a successful `ServerConfig::validate`.
+    config_usable: bool,
+    /// The setup dialog is open because no usable `config.toml` was found. Even
+    /// when a remembered root makes the effective configuration valid, the
+    /// operator is being asked to review it and must not find a server running
+    /// behind the dialog.
+    setup_dialog: bool,
+    /// A second launch is still waiting for the operator's choice; starting the
+    /// server behind that prompt would bind ports the operator may never use.
+    single_instance_prompt: bool,
+    /// `--smoke-test` or a screenshot preview.
+    development_run: bool,
+}
+
+/// Whether the panel may start the embedded server on its own.
+fn auto_start_allowed(conditions: AutoStartConditions) -> bool {
+    conditions.enabled
+        && !conditions.first_launch
+        && conditions.config_file_usable
+        && conditions.config_usable
+        && !conditions.setup_dialog
+        && !conditions.single_instance_prompt
+        && !conditions.development_run
+}
+
+/// Whether `config` can be used for an unattended start.
+///
+/// This mirrors the checks of [`read_config`] without a settings form: an empty
+/// root path is the GUI marker for "nothing selected", port 0 is reserved for
+/// tests and `validate` owns the remaining rules (including the root-directory
+/// metadata checks).
+fn server_configuration_is_usable(config: &ServerConfig) -> bool {
+    config.port != 0 && root_is_set(&config.root_dir) && config.validate().is_ok()
+}
+
+/// Start the server for the automatic-start path and update the UI state the
+/// same way a manual start does.
+fn start_server_automatically(controller: &Rc<RefCell<EmbeddedController>>, state: &mut UiState) {
+    let config = state.config.clone();
+    match controller.borrow_mut().start(config.clone()) {
+        Ok(()) => {
+            state.running_root = Some(config.root_dir.clone());
+            state.running_config = Some(config.clone());
+            state.failed_message = None;
+            state.remember_root();
+            let bind = config.bind_summary();
+            let root = display_root_path(&config.root_dir);
+            let message = state.text.auto_starting(&bind, &root);
+            state.push_log(LogLevel::Info, message);
+        }
+        Err(error) => {
+            let message = error.to_string();
+            state.failed_message = Some(message.clone());
+            let log = state.text.service_start_failed(false, &message);
+            state.push_log(LogLevel::Error, log);
+        }
     }
 }
 
@@ -2988,6 +3118,85 @@ mod tests {
             RestartDisposition::NotRunning
         );
         controller.borrow_mut().shutdown();
+    }
+
+    #[test]
+    fn auto_start_requires_every_startup_condition() {
+        let ready = AutoStartConditions {
+            enabled: true,
+            first_launch: false,
+            config_file_usable: true,
+            config_usable: true,
+            setup_dialog: false,
+            single_instance_prompt: false,
+            development_run: false,
+        };
+        assert!(auto_start_allowed(ready));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            enabled: false,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            first_launch: true,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            config_file_usable: false,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            config_usable: false,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            setup_dialog: true,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            single_instance_prompt: true,
+            ..ready
+        }));
+        assert!(!auto_start_allowed(AutoStartConditions {
+            development_run: true,
+            ..ready
+        }));
+    }
+
+    #[test]
+    fn only_a_servable_configuration_is_auto_started() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let usable = ServerConfig {
+            root_dir: dir.path().to_path_buf(),
+            port: 6969,
+            bind_addresses: vec![ip("127.0.0.1")],
+            ..ServerConfig::default()
+        };
+        assert!(server_configuration_is_usable(&usable));
+
+        // A selected root directory is required; the GUI's empty path is not a
+        // configuration the server could serve.
+        assert!(!server_configuration_is_usable(&ServerConfig {
+            root_dir: PathBuf::new(),
+            ..usable.clone()
+        }));
+
+        // A root that disappeared must not be started unattended.
+        assert!(!server_configuration_is_usable(&ServerConfig {
+            root_dir: dir.path().join("gone"),
+            ..usable.clone()
+        }));
+
+        // Port 0 is reserved for tests and cannot be started from the panel.
+        assert!(!server_configuration_is_usable(&ServerConfig {
+            port: 0,
+            ..usable.clone()
+        }));
+
+        // The normal shared validation rules still apply.
+        assert!(!server_configuration_is_usable(&ServerConfig {
+            block_size: 0,
+            ..usable
+        }));
     }
 
     #[test]

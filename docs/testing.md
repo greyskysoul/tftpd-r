@@ -16,7 +16,7 @@ are defined in [roadmap.md](roadmap.md).
 | Linker | MinGW-w64 GCC 15.3.0 (winlibs, msvcrt runtime); `windres` 2.46.1 from the same binutils for the executable icon |
 | Slint | 1.19.0, features `std`, `backend-winit`, `renderer-software`, `software-renderer-systemfonts`, `compat-1-2`, `system-tray` (ADR 0018; native backend per platform) |
 | Release profile | `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"` (ADR 0010; measured 2026-11-21) |
-| Date | 2026-11-24 (historical runs from 2026-11-20 onward; 0.3.0 release was 2026-11-22; 0.3.1 candidate preparation added 2026-11-23; tray/close choice and 0.4.0 preparation added 2026-11-24) |
+| Date | 2026-12-14 (historical runs from 2026-11-20 onward; 0.3.0 release was 2026-11-22; 0.3.1 candidate preparation added 2026-11-23; tray/close choice and 0.4.0 preparation added 2026-11-24; block-size cap added 2026-11-25; automatic start added and verified 2026-12-14) |
 
 The development environment used a portable toolchain stored in
 `.dsh-toolchain/` (git-ignored) because the agent sandbox could not perform
@@ -24,14 +24,47 @@ Schannel TLS directly. This is **not** part of the repository; a normal Rust
 installation is sufficient. Dependency downloads were therefore performed once
 with network access; subsequent builds/tests ran with `--offline`.
 
+## 2026-12-14 automatic-start change: verified locally
+
+The automatic-start change (ADR 0020) was merged with the block-size change and
+executed on this machine (Windows 11, Rust 1.100.0 GNU) on 2026-12-14. Every
+command below passed on the combined tree:
+
+- `cargo fmt --all -- --check`: exit 0.
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`: exit 0, no
+  warnings.
+- `cargo test --workspace --offline`: **246 passed, 0 failed, 1 ignored**
+  (3 build-support, 62 core unit, 30 RRQ integration, 15 daemon unit, 5 CLI
+  integration, 130 GUI, 1 doctest). The ignored test opens the native folder
+  dialog and needs a desktop session, as before.
+- `cargo build --workspace --release --locked --offline`: exit 0 in **90.03 s**;
+  `tftpd-r-server.exe` **1,063,936 B** (unchanged) and `tftpd-r.exe`
+  **9,382,400 B** (8.95 MiB, +18,432 B / +0.20 % over the block-size tree).
+- `cargo run -p tftpd-r-gui-slint -- --smoke-test` with a temporary `APPDATA`:
+  `language=en language_pref=system translation=ok tagline=Rust TFTP server
+  theme=system dark=true`, exit 0.
+
+The new GUI tests are the 4 `user_state` tests (launch marker persistence
+without clearing `setup-shown`, `setup-shown` proving a previous launch, the
+current process not consuming the marker, and the `auto-start` preference
+default/parse/round-trip) and the 2 `main` tests (all startup conditions are
+required; only a servable configuration is auto-started).
+
+**Not executed:** the interactive desktop acceptance (opening the settings
+dialog, checking that Cancel restores the checkbox, reviewing the checkbox
+layout at the test DPIs, and clicking through the second-launch prompt). The
+two-launch start path itself was exercised with the release binary (first launch
+stay stopped, second launch binds the saved configuration and serves a real
+RRQ; see the ADR 0020 section below).
+
 ## Automated tests and checks
 
 | Command | Result |
 | --- | --- |
 | `cargo fmt --all -- --check` | Pass (exit 0) |
-| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | Pass (exit 0, no warnings on the 0.3.1 candidate) |
-| `cargo test --workspace --locked --offline` | **240 passed, 0 failed, 1 ignored** (the ignored test opens the native folder dialog; see the eleventh run) |
-| `cargo build --workspace --release --locked --offline` | Pass (exit 0, **69 s** for the block-size-default/GUI-drop-down tree (ADR 0019); **6m14s** for the 0.4.0 version-bump/settings-action rebuild; 71.31 s for the first build after enabling the Windows tray backend; 59.88 s for the close-path code rebuild; 0.76 s for a no-op incremental rebuild; 75.9 s on the single-instance tree; 89.18 s on the modal-scrim tree; 53.95 s on the About-link tree; 108.60 s on the settings-navigation/language tree; earlier builds of that tree took 92.15 s and 83.32 s; 117 s on the 0.3.1 candidate; 66.65 s on the 0.3.0 candidate; 57.16 s on the pre-0.3.0 daemon log-filter tree; 84 s on the language/theme tree; 59.04 s on the 0.2.2 final tree, 51.43 s for the GUI-only increment before the version bump, 49.08 s on the previous tree). The first full size-profile build was 116.4 s. |
+| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | Pass (exit 0, no warnings on the 0.3.1 candidate; also pass on the block-size + auto-start tree) |
+| `cargo test --workspace --locked --offline` | **246 passed, 0 failed, 1 ignored** on the block-size + auto-start tree (2026-12-14); the ignored test opens the native folder dialog; see the eleventh run |
+| `cargo build --workspace --release --locked --offline` | Pass (exit 0, **90.03 s** for the block-size + auto-start tree (ADR 0019/0020); **69 s** for the block-size-default/GUI-drop-down tree (ADR 0019); **6m14s** for the 0.4.0 version-bump/settings-action rebuild; 71.31 s for the first build after enabling the Windows tray backend; 59.88 s for the close-path code rebuild; 0.76 s for a no-op incremental rebuild; 75.9 s on the single-instance tree; 89.18 s on the modal-scrim tree; 53.95 s on the About-link tree; 108.60 s on the settings-navigation/language tree; earlier builds of that tree took 92.15 s and 83.32 s; 117 s on the 0.3.1 candidate; 66.65 s on the 0.3.0 candidate; 57.16 s on the pre-0.3.0 daemon log-filter tree; 84 s on the language/theme tree; 59.04 s on the 0.2.2 final tree, 51.43 s for the GUI-only increment before the version bump, 49.08 s on the previous tree). The first full size-profile build was 116.4 s. |
 
 The workspace was renamed from `rust-tftpd`/`tftp-*` to TftpdR/`tftpd-r-*` on
 2026-11-20. The original `0.2.0` verification ran on 2026-11-20 (offline, GNU toolchain)
@@ -74,9 +107,17 @@ daemon unit, 5 CLI integration, 121 GUI, 1 doctest) plus one ignored test. The
 block-size default work (ADR 0019) added 5 tests — one core config test
 (`the_default_block_size_cap_is_the_protocol_maximum`), one loopback RRQ test
 (`default_cap_accepts_the_protocol_maximum_blksize`; the clamp test now pins a
-512 cap explicitly) and three GUI drop-down mapping tests — bringing the
-current suite to **240 test functions** (3 build-support, 62 core unit, 30 RRQ
-integration, 15 daemon unit, 5 CLI integration, 124 GUI, 1 doctest) plus one
+512 cap explicitly) and three GUI drop-down mapping tests — bringing the suite
+to 240 test functions (3 build-support, 62 core unit, 30 RRQ integration, 15
+daemon unit, 5 CLI integration, 124 GUI, 1 doctest) plus one ignored test. The
+automatic-start work (ADR 0020) added 6 GUI tests (4 in `user_state`: the
+`launched` marker survives a reload without clearing `setup-shown`,
+`setup-shown` proves a previous launch, the marker is not consumed by the
+current process, plus the `auto-start` preference parse/round-trip; 2 in
+`main`: every startup condition is required and only a servable configuration
+is auto-started) — bringing the current suite to **246 test functions**
+(3 build-support, 62 core unit, 30 RRQ integration, 15 daemon unit, 5 CLI
+integration, 130 GUI, 1 doctest) plus one
 ignored test.
 GUI coverage includes `log_model_stays_bounded_and_keeps_newest_entries_first`, a
 deterministic 501-entry check for the 500-row newest-first cap,
@@ -331,6 +372,50 @@ The GNU x64 release binaries measure **1,063,936 B (1.01 MiB)** for
 `tftpd-r-server.exe` (unchanged) and **9,363,968 B (8.93 MiB)** for `tftpd-r.exe`
 (+53,248 B, +0.57 % over the 0.4.0 9,310,720 B) for the new drop-down and
 strings. The build took 69 s.
+
+### Automatic start with the panel (2026-12-14, ADR 0020)
+
+The Server page gained a default-on "Start the TFTP server when the panel opens"
+preference (`auto-start=` in `ui-prefs.txt`) plus the `launched` marker in
+`ui-state.txt`. The combined tree with the block-size change was verified on
+this machine (Windows 11, Rust 1.100.0 GNU):
+
+- `cargo test --workspace --offline`: 246 passed, 1 ignored (see the top
+  section for the per-crate split). New: 4 `user_state` tests and 2 `main`
+  tests. `auto_start_requires_every_startup_condition` pins the all-of rule
+  (preference, previous launch, usable config file, servable configuration,
+  closed setup dialog, no pending second-launch prompt, no development run) and
+  `only_a_servable_configuration_is_auto_started` rejects the empty GUI root, a
+  vanished root, port 0 and a failed `ServerConfig::validate`.
+- The `.po` catalogue (`Start the TFTP server when the panel opens` and
+  `Only applies after the first start and when the configuration is valid.`) and
+  the translated `Text` messages pass the catalogue/English-source/placeholder
+  checks.
+- `--smoke-test` still exits 0 and prints the language/theme line; it does not
+  create or consume `ui-state.txt`.
+- End-to-end launch probes with the release `tftpd-r.exe`, a temporary `APPDATA`
+  and a temporary working directory containing a valid `config.toml`
+  (`127.0.0.1:16969`, existing root):
+  - **First launch** (empty profile): the panel stayed up, `last-root.txt` was
+    not created, nothing listened on UDP 16969 (`netstat -ano -p UDP`) and a
+    TFTP RRQ for `hello.bin` got no answer — the first-launch gate holds even
+    with a valid `config.toml`.
+  - **Second launch** (same profile, `launched=true`): UDP 16969 was bound,
+    `last-root.txt` was written and a real RRQ returned the file payload
+    (`hello tftp`), so the automatic start uses the saved configuration.
+  - **`auto-start=false`**: no UDP listener and no RRQ answer; the panel still
+    started normally.
+  - **Invalid configuration** (root directory replaced by a missing path): no
+    listener and no RRQ answer; the panel stayed up with its error path instead
+    of falling back to another port or address.
+- GNU x64 release: `tftpd-r-server.exe` unchanged at 1,063,936 B;
+  `tftpd-r.exe` 9,382,400 B (+18,432 B, +0.20 % over the 9,363,968 B
+  block-size tree). Build took 90.03 s.
+- **Not verified here:** the settings checkbox's visual layout at the test DPIs,
+  Cancel restoring the checkbox, and the interactive second-launch prompt
+  (showing the running panel / starting a new instance / cancelling). Those need
+  an interactive desktop session; the decision function, the state file and the
+  two-launch start path are covered above.
 
 ## CI and release verification (GitHub Actions)
 

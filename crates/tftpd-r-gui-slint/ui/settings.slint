@@ -31,6 +31,7 @@ import { Icons, MaterialIcon } from "icons.slint";
 import { AddressOption, BlockSizeOption, RecentDir } from "models.slint";
 import { Theme } from "theme.slint";
 import {
+    CheckRow,
     DisabledCheckRow,
     IconButton,
     SelectButton,
@@ -90,6 +91,9 @@ export component SettingsDialog inherits Rectangle {
     in-out property <bool> block-size-open: false;
     in-out property <string> timeout-secs: "3";
     in-out property <string> max-sessions: "16";
+    // Start the embedded server together with the panel. Stored with the panel
+    // preferences, not in the server configuration; applies on the next launch.
+    in-out property <bool> auto-start: true;
     // 0 = follow the system, 1 = light, 2 = dark.
     in-out property <int> theme-mode: 0;
     // 0 = follow the system, 1 = English, 2 = Simplified Chinese.
@@ -372,6 +376,24 @@ export component SettingsDialog inherits Rectangle {
 
                             DisabledCheckRow {
                                 label: @tr("Uploads (WRQ) are not implemented");
+                            }
+
+                            Rectangle { height: 1px; background: Theme.panel-border; }
+
+                            CheckRow {
+                                label: @tr("Start the TFTP server when the panel opens");
+                                checked <=> root.auto-start;
+                            }
+
+                            HorizontalLayout {
+                                Rectangle { width: 23px; background: transparent; }
+                                Text {
+                                    text: @tr("Only applies after the first start and when the configuration is valid.");
+                                    color: Theme.text-faint;
+                                    font-size: 10px;
+                                    horizontal-stretch: 1;
+                                    wrap: word-wrap;
+                                }
                             }
 
                             // Absorb the remaining viewport height so the rows
