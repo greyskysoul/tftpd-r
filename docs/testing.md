@@ -16,7 +16,7 @@ are defined in [roadmap.md](roadmap.md).
 | Linker | MinGW-w64 GCC 15.3.0 (winlibs, msvcrt runtime); `windres` 2.46.1 from the same binutils for the executable icon |
 | Slint | 1.19.0, features `std`, `backend-winit`, `renderer-software`, `software-renderer-systemfonts`, `compat-1-2`, `system-tray` (ADR 0018; native backend per platform) |
 | Release profile | `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"` (ADR 0010; measured 2026-11-21) |
-| Date | 2026-12-14 (historical runs from 2026-11-20 onward; 0.3.0 release was 2026-11-22; 0.3.1 candidate preparation added 2026-11-23; tray/close choice and 0.4.0 preparation added 2026-11-24; block-size cap added 2026-11-25; automatic start added and verified 2026-12-14) |
+| Date | 2026-12-14 (historical runs from 2026-11-20 onward; 0.3.0 release was 2026-11-22; 0.3.1 candidate preparation added 2026-11-23; tray/close choice and 0.4.0 preparation added 2026-11-24; block-size cap added 2026-11-25; automatic start added and verified 2026-12-14; 0.4.1 preparation added 2026-12-14) |
 
 The development environment used a portable toolchain stored in
 `.dsh-toolchain/` (git-ignored) because the agent sandbox could not perform
@@ -56,6 +56,28 @@ layout at the test DPIs, and clicking through the second-launch prompt). The
 two-launch start path itself was exercised with the release binary (first launch
 stay stopped, second launch binds the saved configuration and serves a real
 RRQ; see the ADR 0020 section below).
+
+## 2026-12-14 0.4.1 release preparation
+
+`0.4.1` packages the two changes merged after `0.4.0` — the protocol-maximum
+`block_size` default (ADR 0019) and the panel auto-start (ADR 0020) — with no
+code change: the preparation commit only bumps the workspace version, adds
+`.github/release-notes/0.4.1.md` and updates this documentation set.
+
+This preparation ran in a container without a Rust toolchain, so `cargo fmt`,
+`clippy`, `test` and the release build were **not** re-run here. The tagged tree
+is the one CI validated: run
+[49235830366](https://github.com/greyskysoul/tftpd-r/actions/runs/49235830366)
+on `06e6bd49d` (`feat(gui): auto-start the TFTP server with the panel`) passed
+the `ubuntu-latest` and `windows-latest` test jobs (fmt, clippy `-D warnings`,
+`cargo test --workspace`) and the `GUI compile (windows)` job, and that commit
+is the parent of the release-preparation commit. The `v0.4.1` release workflow
+re-runs the same test gate on both native hosts before it builds or publishes
+anything, so a regression introduced by the preparation commit fails the tag run
+instead of shipping.
+
+Archive sizes and SHA-256 values for the four published targets are recorded in
+the `v0.4.1` release-artifact section once the tag workflow completes.
 
 ## Automated tests and checks
 

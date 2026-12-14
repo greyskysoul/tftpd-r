@@ -5,17 +5,21 @@ implemented. A phase is complete only when its code (where applicable), tests,
 documentation, and acceptance evidence satisfy the stated Definition of Done.
 A checklist item marked **not verified** must not be described as passed.
 
-## Current baseline: `0.4.0`
+## Current baseline: `0.4.1`
 
-`0.4.0` is a feature release on `0.3.1`. It adds the two-page settings dialog
-with a persisted language choice and recent-root history, a duplicate-launch
-prompt with window activation, a close-time choice between exiting and running
-in the notification area, and a native system-tray icon. The panel can be
-raised again from the tray, a later launch’s prompt, or `--activate-only`.
-There is no TFTP protocol, TOML schema, read-only behaviour or
-security-default change.
+`0.4.1` is a patch release on `0.4.0`. It raises the `block_size` cap default to
+the RFC 2348 maximum (65,464) and adds a default-on “start the TFTP server when
+the panel opens” preference. There is no TFTP protocol, TOML schema, read-only
+behaviour or security-default change.
 
-### Unreleased next patch: block-size cap default (ADR 0019)
+`0.4.0` was a feature release on `0.3.1`: the two-page settings dialog with a
+persisted language choice and recent-root history, the duplicate-launch prompt
+with window activation, the close-time choice between exiting and running in the
+notification area, and the native system-tray icon. The panel could be raised
+again from the tray, a later launch’s prompt, or `--activate-only`. There was no
+TFTP protocol, TOML schema, read-only behaviour or security-default change.
+
+### In 0.4.1: block-size cap default (ADR 0019)
 
 The `block_size` cap now defaults to the RFC 2348 maximum (65,464) instead of
 512, and the panel offers the cap as a drop-down ("Default (65464)" plus
@@ -27,6 +31,18 @@ that request no `blksize` still get 512, and lossy links can select 1468 or
 lower. The post-change target-machine timing and the exact client/firmware/
 build/hash evidence are still to be recorded in [testing.md](testing.md). See
 [ADR 0019](adr/0019-default-block-size-maximum.md).
+
+### In 0.4.1: automatic start with the panel (ADR 0020)
+
+The Server page has a default-on “start the TFTP server when the panel opens”
+preference (`auto-start=` in `ui-prefs.txt`; never in `config.toml`). Later
+launches start the embedded server with the saved configuration when it is
+valid. The first launch, an invalid `config.toml`, an unusable root, an open
+setup or duplicate-launch prompt and development/`--smoke-test` runs never start
+automatically, and a failed start is logged and leaves the panel stopped. The
+preference changes neither the listening addresses nor the root directory, and
+it only takes effect on the next launch. See
+[ADR 0020](adr/0020-gui-auto-start.md).
 
 `0.3.1` was a packaging and executable-rename patch release on `0.3.0`. The CLI
 daemon builds as `tftpd-r-server` and the desktop panel as `tftpd-r`; release
@@ -135,7 +151,7 @@ from its working directory and does not write that file.
   all-network picker option, recent-root clearing, and automatic restart only
   when settings change while the server is idle are implemented. See
   [ADR 0009](adr/0009-gui-first-run-and-auto-restart.md).
-- **Automatic start with the panel (unreleased).** A default-on Server-page
+- **Automatic start with the panel (0.4.1).** A default-on Server-page
   setting stored in `ui-prefs.txt` can start the embedded server on later
   launches when the effective configuration is valid; the first launch, an
   invalid `config.toml`, an unusable root and development runs never start
@@ -145,6 +161,12 @@ from its working directory and does not write that file.
 
 ### Feature and patch releases
 
+- **0.4.1 — protocol-maximum block size and auto-start.** The `block_size` cap
+  defaults to 65,464 (up from 512) and is offered as a settings drop-down; the
+  panel starts the embedded server on later launches. No protocol,
+  configuration-format or security-default change. See
+  [ADR 0019](adr/0019-default-block-size-maximum.md) and
+  [ADR 0020](adr/0020-gui-auto-start.md).
 - **0.4.0 — desktop workflow release.** Two-page settings with persisted
   language choice and recent-root history; duplicate-launch detection with
   activation; close choice, background mode and notification-area icon. No
