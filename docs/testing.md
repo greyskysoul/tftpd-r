@@ -76,8 +76,11 @@ re-runs the same test gate on both native hosts before it builds or publishes
 anything, so a regression introduced by the preparation commit fails the tag run
 instead of shipping.
 
-Archive sizes and SHA-256 values for the four published targets are recorded in
-the `v0.4.1` release-artifact section once the tag workflow completes.
+Release workflow
+[49244657737](https://github.com/greyskysoul/tftpd-r/actions/runs/49244657737)
+then completed successfully and published the four archives; their sizes,
+SHA-256 values and the cancelled first tag attempt are recorded in the `v0.4.1`
+release-artifact section below.
 
 ## Automated tests and checks
 
@@ -1322,6 +1325,45 @@ not a draft or prerelease:
   with `PrintWindow` in the same tree; the action buttons are inside the right
   content pane and the old card-wide footer divider is gone. The operator
   confirmed the placement on the desktop. See the dedicated section above.
+
+### v0.4.1 release artifacts (2026-12-14, twenty-second run)
+
+Tag `v0.4.1` (commit `6cd6bd2`, `release: prepare 0.4.1`) was pushed; release
+workflow
+[49244657737](https://github.com/greyskysoul/tftpd-r/actions/runs/49244657737)
+completed successfully. Both test jobs passed (Windows 2m55s, Linux 1m29s), all
+four target builds passed (x86_64 Linux 3m58s, aarch64 Linux 4m21s, x86_64 MSVC
+4m58s, aarch64 MSVC 5m42s), and `publish GitHub Release` took 9s. The only
+annotations were the GitHub Actions Node.js 20 deprecation warnings for
+`actions/checkout@v4`, `actions/upload-artifact@v4` and
+`actions/download-artifact@v4`; none failed a job. The release is public, not a
+draft or prerelease:
+<https://github.com/greyskysoul/tftpd-r/releases/tag/v0.4.1> (`TftpdR v0.4.1`).
+
+| Asset | Bytes | SHA-256 (matches both `SHA256SUMS` and the GitHub asset digest) |
+| --- | ---: | --- |
+| `tftpd-r-0.4.1-aarch64-pc-windows-msvc.zip` | 4,959,611 | `ca8dcedcc411c566ef613e1fb9846130d4fa103b67356d52e1432dc317c827d6` |
+| `tftpd-r-0.4.1-aarch64-unknown-linux-gnu.tar.gz` | 6,666,158 | `fc08a9af6ea3146244f561f1835acb1a29795c5361154a41944143fb58ac0acc` |
+| `tftpd-r-0.4.1-x86_64-pc-windows-msvc.zip` | 5,146,466 | `42c8396bd4b11c948c07649470be844b3179f58c1051b4c006aa618a2d7d80d3` |
+| `tftpd-r-0.4.1-x86_64-unknown-linux-gnu.tar.gz` | 6,804,629 | `62ef2d12976be55f5aa9bbb51e5c60e208cf3598768434e5e8b54bc55e9123e0` |
+| `SHA256SUMS` | 440 | `0a1acefb0166fe0fb2a09a674b6fe8799e20186cffe201d0eb4b0945cd324dca` |
+
+- **Asset digest verification.** The GitHub API asset `digest` fields matched the
+  downloaded `SHA256SUMS` entries exactly for all four archives. The archives
+  themselves were not downloaded on this machine; GitHub's own asset digest is
+  the cross-check.
+- **First tag attempt cancelled.** The first `v0.4.1` tag pointed at a
+  preparation commit authored with a different identity; release run
+  [49243774708](https://github.com/greyskysoul/tftpd-r/actions/runs/49243774708)
+  was cancelled at the test gate, the commit was amended to the repository
+  identity, `main` was force-updated to `6cd6bd2`, and the tag was re-pushed. No
+  release was published by the cancelled run (`gh release view v0.4.1` reported
+  `release not found` before re-tagging).
+- **Release notes.** The release uses
+  [`.github/release-notes/0.4.1.md`](../.github/release-notes/0.4.1.md), which
+  documents the 65,464-byte block-size cap default (ADR 0019) and the panel
+  auto-start (ADR 0020), including the two behaviour changes for existing
+  operators.
 
 ### v0.3.1 release artifacts (2026-11-23, twentieth run)
 
